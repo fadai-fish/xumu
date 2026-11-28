@@ -4,7 +4,7 @@
 
 采用Vue 3、Element Plus、ECharts前端，Python、FastAPI、Pydantic后端，SQLite保存数据，FAISS实现小规模向量检索。一个后端进程直接处理页面操作和单智能体分析，不引入任务调度平台或多智能体框架。
 
-已确认的配置保持不变：模型网关为 `https://api.kapibala.asia/v1`，聊天模型为 `gpt-5.6`；本机单用户部署，允许调用在线API，无账号系统；知识导入支持MD、TXT、DOCX和文字型PDF，不做OCR。API密钥放本地环境变量。Embedding服务与模型仍需在真实接入时配置，不默认使用聊天模型生成向量。
+已确认的配置保持不变：模型网关为 `https://api.kapibala.asia/v1`，聊天模型为 `gpt-5.6-sol`；本机单用户部署，允许调用在线API，无账号系统；知识导入支持MD、TXT、DOCX和文字型PDF，不做OCR。API密钥放本地环境变量。Embedding服务与模型仍需在真实接入时配置，不默认使用聊天模型生成向量。
 
 调用关系为：三个前端页面 → FastAPI → SQLite数据操作或Agent循环；Agent通过普通Python工具函数访问业务数据、计算指标、查询标准和检索FAISS。
 
