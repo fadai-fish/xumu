@@ -135,3 +135,60 @@ TABLES = {
     "environment_records": {"model": EnvironmentRecord, "pk": "record_id", "parent": ("house_id", "pig_houses"), "time": "observed_at", "unique": ("house_id", "observed_at")},
     "reproduction_records": {"model": ReproductionRecord, "pk": "record_id", "parent": ("pig_id", "breeding_pigs"), "time": "farrow_date", "unique": ("pig_id", "parity")},
 }
+
+
+Domain = Literal["nutrition", "environment", "breeding", "production"]
+
+
+class DocumentMetadata(BusinessData):
+    title: Text
+    domains: list[Domain] = Field(min_length=1)
+    source_id: str | None = None
+    source_url: str | None = None
+    source_note: str | None = None
+
+
+class KnowledgeSearch(BusinessData):
+    query: Text
+    top_k: int = Field(default=5, ge=1, le=50)
+    domains: list[Domain] | None = None
+
+
+class ReferenceStandard(BusinessData):
+    standard_id: Text
+    domain: Domain
+    metric: Text
+    unit: Text
+    lower: float | None = None
+    upper: float | None = None
+    stage: str | None = None
+    weight_min_kg: Nonnegative | None = None
+    weight_max_kg: Nonnegative | None = None
+    weight_min_inclusive: bool = True
+    weight_max_inclusive: bool = True
+    conditions: str | None = None
+    source_id: str | None = None
+    source_url: str | None = None
+    locator: str | None = None
+    reference_type: Text = "guidance"
+    status: Literal["active", "inactive"] = "active"
+
+    @model_validator(mode="after")
+    def valid_ranges(self):
+        if self.lower is None and self.upper is None:
+            raise ValueError("至少填写一个参考数值")
+        if self.lower is not None and self.upper is not None and self.lower > self.upper:
+            raise ValueError("参考下限不能大于上限")
+        if self.weight_min_kg is not None and self.weight_max_kg is not None:
+            if self.weight_min_kg > self.weight_max_kg or (self.weight_min_kg == self.weight_max_kg and not (self.weight_min_inclusive and self.weight_max_inclusive)):
+                raise ValueError("体重适用区间无效")
+        return self
+
+
+class StandardQuery(BusinessData):
+    domain: Domain
+    metric: Text
+    unit: Text
+    stage: str | None = None
+    weight_kg: Positive | None = None
+    conditions: str | None = Field(default=None, description="已确认的适用条件，如：高温天气管理")

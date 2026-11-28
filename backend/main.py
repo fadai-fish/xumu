@@ -4,12 +4,13 @@ import sqlite3
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import Body, FastAPI, File, Query, UploadFile
+from fastapi import Body, FastAPI, File, Form, Query, UploadFile
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import ValidationError
 
-from . import db
+from . import db, knowledge, standards
 from .init_data import CsvImportError, csv_template, import_csv
+from .schemas import Domain, KnowledgeSearch, ReferenceStandard, StandardQuery
 
 
 def create_app(path=None):
@@ -21,15 +22,19 @@ def create_app(path=None):
         yield
 
     app = FastAPI(
-        title="大模型驱动的生猪智慧养殖辅助决策系统 V1.0 · 养殖数据层",
+        title="大模型驱动的生猪智慧养殖辅助决策系统 V1.0",
         version="1.0",
-        description="本阶段提供七类养殖数据CRUD及CSV导入。预置数据为模拟数据，业务截止日2026-08-15。",
+        description="养殖数据、畜牧知识文档与专业指南参考管理。预置养殖数据为模拟数据，业务截止日2026-08-15。",
         lifespan=lifespan,
     )
 
     @app.exception_handler(CsvImportError)
     async def csv_error(request, exc):
         return JSONResponse(status_code=422, content={"message": str(exc), "errors": exc.errors})
+
+    @app.exception_handler(knowledge.KnowledgeUnavailable)
+    async def knowledge_error(request, exc):
+        return JSONResponse(status_code=503, content={"detail": str(exc)})
 
     @app.exception_handler(ValidationError)
     async def validation_error(request, exc):
@@ -112,6 +117,85 @@ def create_app(path=None):
 
     for table in db.TABLES:
         add_business_routes(table)
+
+    @app.get("/api/knowledge/documents", tags=["知识文档"])
+    def documents(domain: Domain | None = None, q: str | None = None):
+        items = knowledge.list_documents(domain, q, selected_path)
+        return {"items": items, "total": len(items)}
+
+    @app.post("/api/knowledge/documents", tags=["知识文档"], status_code=201)
+    async def upload_document(file: UploadFile = File(...), title: str | None = Form(None),
+                              domains: str | None = Form(None, description="逗号分隔：nutrition,environment,breeding,production；有资料元信息时可不填"),
+                              source_id: str | None = Form(None), source_url: str | None = Form(None),
+                              source_note: str | None = Form(None)):
+        metadata = {key: value for key, value in {"title": title, "source_id": source_id, "source_url": source_url, "source_note": source_note}.items() if value is not None}
+        if domains is not None:
+            metadata["domains"] = [domain.strip() for domain in domains.split(",") if domain.strip()]
+        return knowledge.add_document(file.filename or "document", await file.read(), metadata, selected_path)
+
+    @app.get("/api/knowledge/documents/{identifier}", tags=["知识文档"])
+    def document_detail(identifier: str):
+        return knowledge.get_document(identifier, selected_path)
+
+    @app.get("/api/knowledge/documents/{identifier}/chunks", tags=["知识文档"])
+    def document_chunks(identifier: str):
+        return knowledge.get_document(identifier, selected_path)["chunks"]
+
+    @app.patch("/api/knowledge/documents/{identifier}", tags=["知识文档"])
+    def edit_document(identifier: str, changes: dict = Body(..., description="可修改title、domains（数组）、source_id、source_url、source_note")):
+        return knowledge.update_document(identifier, changes, selected_path)
+
+    @app.put("/api/knowledge/documents/{identifier}/content", tags=["知识文档"])
+    async def replace_document(identifier: str, file: UploadFile = File(...)):
+        return knowledge.replace_document(identifier, file.filename or "document", await file.read(), selected_path)
+
+    @app.delete("/api/knowledge/documents/{identifier}", tags=["知识文档"])
+    def delete_document(identifier: str):
+        return knowledge.delete_document(identifier, selected_path)
+
+    @app.post("/api/knowledge/rebuild", tags=["知识检索"])
+    def rebuild_knowledge():
+        result = knowledge.rebuild_index(selected_path)
+        return JSONResponse(status_code=200 if result["status"] in ("indexed", "empty") else 503, content=result)
+
+    @app.post("/api/knowledge/search", tags=["知识检索"])
+    def search_knowledge(payload: KnowledgeSearch):
+        items = knowledge.search_knowledge(**payload.model_dump(), path=selected_path)
+        return {"items": items, "total": len(items)}
+
+    @app.get("/api/reference_standards", tags=["专业参考标准"])
+    def reference_list(domain: Domain | None = None, metric: str | None = None, status: Literal["active", "inactive"] | None = None):
+        items = standards.list_standards(domain, metric, status, selected_path)
+        return {"items": items, "total": len(items), "note": standards.GUIDANCE_NOTE}
+
+    @app.post("/api/reference_standards", tags=["专业参考标准"], status_code=201)
+    def reference_create(payload: ReferenceStandard):
+        return standards.create_standard(payload.model_dump(), selected_path)
+
+    @app.get("/api/reference_standards/template", tags=["专业参考标准"])
+    def reference_template():
+        return Response(standards.csv_template(), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": 'attachment; filename="reference_standards.csv"'})
+
+    @app.post("/api/reference_standards/import", tags=["专业参考标准"])
+    async def reference_import(file: UploadFile = File(...)):
+        return standards.import_standards(await file.read(), selected_path)
+
+    @app.post("/api/reference_standards/match", tags=["专业参考标准"])
+    def reference_match(payload: StandardQuery):
+        return standards.query_reference_standards(**payload.model_dump(), path=selected_path)
+
+    @app.get("/api/reference_standards/{identifier}", tags=["专业参考标准"])
+    def reference_detail(identifier: str):
+        return standards.get_standard(identifier, selected_path)
+
+    @app.patch("/api/reference_standards/{identifier}", tags=["专业参考标准"])
+    def reference_edit(identifier: str, changes: dict = Body(...)):
+        return standards.update_standard(identifier, changes, selected_path)
+
+    @app.delete("/api/reference_standards/{identifier}", tags=["专业参考标准"], status_code=204)
+    def reference_delete(identifier: str):
+        standards.delete_standard(identifier, selected_path)
+        return Response(status_code=204)
     return app
 
 

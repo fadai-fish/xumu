@@ -99,12 +99,37 @@ def initialize_demo(path=None, archive=DEFAULT_ARCHIVE):
     return {"database": str(path), "data_label": "模拟数据", "business_date": db.DEMO_DATE, "tables": results}
 
 
+def initialize_knowledge(path=None, archive=DEFAULT_ARCHIVE):
+    from . import knowledge, standards
+
+    path = db.init_db(path)
+    inserted = skipped = 0
+    with ZipFile(archive) as package:
+        for filename in sorted(n for n in package.namelist() if n.startswith("02_知识文档/") and n.endswith(".md")):
+            content = package.read(filename)
+            metadata = knowledge.extract_metadata(content.decode("utf-8-sig"), filename)
+            identifier = metadata["source_id"]
+            with db.connect(path) as conn:
+                exists = conn.execute("SELECT 1 FROM knowledge_documents WHERE id=? OR source_id=?", (identifier, identifier)).fetchone()
+            if exists:
+                skipped += 1
+                continue
+            knowledge.add_document(filename, content, path=path, rebuild=False, document_id=identifier)
+            inserted += 1
+        reference_result = standards.import_standards(package.read("03_参考标准/reference_standards.csv"), path, skip_existing=True)
+    return {"documents": {"inserted": inserted, "skipped": skipped, "total": len(knowledge.list_documents(path=path))},
+            "standards": reference_result | {"total": len(standards.list_standards(path=path))},
+            "index": knowledge.rebuild_index(path)}
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="从原测试ZIP初始化模拟养殖数据；已存在的记录跳过，不清空或覆盖")
     parser.add_argument("--db", help="SQLite路径，默认runtime/app.sqlite3；也可使用XUMU_DB_PATH")
     parser.add_argument("--archive", default=str(DEFAULT_ARCHIVE), help="原测试数据ZIP路径")
+    parser.add_argument("--knowledge", action="store_true", help="只初始化8份知识文档与6条参考标准；配置有效时构建真实向量索引")
     args = parser.parse_args()
     try:
-        print(json.dumps(initialize_demo(args.db, args.archive), ensure_ascii=False, indent=2))
+        initializer = initialize_knowledge if args.knowledge else initialize_demo
+        print(json.dumps(initializer(args.db, args.archive), ensure_ascii=False, indent=2))
     except CsvImportError as exc:
         parser.exit(1, json.dumps({"message": str(exc), "errors": exc.errors}, ensure_ascii=False) + "\n")
