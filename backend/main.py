@@ -5,12 +5,13 @@ from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import Body, FastAPI, File, Form, Query, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import ValidationError
 
-from . import db, knowledge, standards
+from . import db, knowledge, standards, tasks
 from .init_data import CsvImportError, csv_template, import_csv
-from .schemas import Domain, KnowledgeSearch, ReferenceStandard, StandardQuery
+from .schemas import Domain, KnowledgeSearch, ReferenceStandard, StandardQuery, DecisionCreate, DecisionReply
 
 
 def create_app(path=None):
@@ -24,7 +25,7 @@ def create_app(path=None):
     app = FastAPI(
         title="大模型驱动的生猪智慧养殖辅助决策系统 V1.0",
         version="1.0",
-        description="养殖数据、畜牧知识文档与专业指南参考管理。预置养殖数据为模拟数据，业务截止日2026-08-15。",
+        description="养殖数据、畜牧知识、专业标准及智能决策任务管理。预置养殖数据为模拟数据，业务截止日2026-08-15。",
         lifespan=lifespan,
     )
 
@@ -196,6 +197,49 @@ def create_app(path=None):
     def reference_delete(identifier: str):
         standards.delete_standard(identifier, selected_path)
         return Response(status_code=204)
+    @app.post("/api/decision/tasks", tags=["智能决策"], status_code=201)
+    def decision_create(payload: DecisionCreate):
+        return tasks.create_task(payload.model_dump(exclude_unset=True), path=selected_path)
+
+    @app.post("/api/decision/tasks/{task_id}/reply", tags=["智能决策"])
+    def decision_reply(task_id: str, payload: DecisionReply):
+        return tasks.reply_task(task_id, payload.model_dump(exclude_unset=True), path=selected_path)
+
+    @app.get("/api/decision/tasks", tags=["智能决策"])
+    def decision_list(status: Literal["running", "waiting_input", "completed", "failed"] | None = None,
+                      q: str | None = None, limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0)):
+        return tasks.list_tasks(status, q, limit, offset, selected_path)
+
+    @app.get("/api/decision/tasks/{task_id}", tags=["智能决策"])
+    def decision_detail(task_id: str):
+        return tasks.task_detail(task_id, selected_path)
+
+    async def with_attachments(payload, files, model):
+        data = model.model_validate_json(payload).model_dump(exclude_unset=True)
+        attachments = data.setdefault("attachments", [])
+        for file in files:
+            content = await file.read(200001)
+            if len(content) > 200000:
+                raise ValueError("临时附件须不超过200KB")
+            try:
+                text = content.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                raise ValueError("临时附件须使用UTF-8编码") from None
+            attachments.append({"filename": file.filename or "attachment.txt", "content": text})
+        return model.model_validate(data).model_dump(exclude_unset=True)
+
+    @app.post("/api/decision/tasks/upload", tags=["智能决策"], status_code=201)
+    async def decision_upload(payload: str = Form(..., description='DecisionCreate的JSON，如 {"question":"分析附件中的营养数据"}'),
+                              files: list[UploadFile] = File(...)):
+        data = await with_attachments(payload, files, DecisionCreate)
+        return await run_in_threadpool(tasks.create_task, data, path=selected_path)
+
+    @app.post("/api/decision/tasks/{task_id}/reply/upload", tags=["智能决策"])
+    async def decision_reply_upload(task_id: str, payload: str = Form(..., description='DecisionReply的JSON，如 {"answer":"补充数据见附件"}'),
+                                    files: list[UploadFile] = File(...)):
+        data = await with_attachments(payload, files, DecisionReply)
+        return await run_in_threadpool(tasks.reply_task, task_id, data, path=selected_path)
+
     return app
 
 

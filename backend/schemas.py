@@ -192,3 +192,41 @@ class StandardQuery(BusinessData):
     stage: str | None = None
     weight_kg: Positive | None = None
     conditions: str | None = Field(default=None, description="已确认的适用条件，如：高温天气管理")
+
+
+class DecisionObject(BusinessData):
+    object_type: Literal["batch", "house", "pig"]
+    identifier: Text
+
+
+class DecisionPeriod(BusinessData):
+    start: Day
+    end: Day
+
+    @model_validator(mode="after")
+    def ordered(self):
+        if self.start > self.end:
+            raise ValueError("开始日期不能晚于结束日期")
+        return self
+
+
+class TemporaryAttachment(BusinessData):
+    filename: Text
+    content: str = Field(min_length=1, max_length=200000, description="UTF-8 TXT或CSV的实际文本内容")
+
+
+class DecisionContextInput(BusinessData):
+    objects: list[DecisionObject] = Field(default_factory=list)
+    period: DecisionPeriod | None = None
+    scenario: Domain | None = None
+    conditions: str | None = None
+    temporary_data: dict = Field(default_factory=dict)
+    attachments: list[TemporaryAttachment] = Field(default_factory=list)
+
+
+class DecisionCreate(DecisionContextInput):
+    question: Text
+
+
+class DecisionReply(DecisionContextInput):
+    answer: Text

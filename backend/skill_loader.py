@@ -10,7 +10,7 @@ SKILLS = {
     "breeding": {"path": ROOT / "breeding/SKILL.md", "tools": ("compare_reproduction",)},
     "production": {"path": ROOT / "production/SKILL.md", "tools": ("analyze_growth", "compare_growth_periods", "estimate_market_days")},
 }
-GENERAL_TOOLS = frozenset({"find_objects", "get_object_details", "search_knowledge", "query_reference_standards", "load_skill"})
+GENERAL_TOOLS = frozenset({"find_objects", "get_object_details", "search_knowledge", "query_reference_standards", "load_skill", "ask_user"})
 
 
 def _metadata(name, name_line, description_line):
