@@ -69,3 +69,66 @@ export function safeUrl(value) {
     return null;
   }
 }
+
+// SSE frames may span arbitrary HTTP chunks. No reconnect or automatic resubmission.
+export async function streamDecision(path, body, onEvent, signal) {
+  const response = await fetch(`/api${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!response.ok)
+    throw new Error(
+      errorText(
+        await response
+          .json()
+          .catch(() => ({ message: `请求失败（${response.status}）` })),
+      ),
+    );
+  if (
+    !response.body ||
+    !response.headers.get("content-type")?.includes("text/event-stream")
+  )
+    throw new Error("服务未返回有效的决策事件流。");
+  const reader = response.body.getReader(),
+    decoder = new TextDecoder();
+  let buffer = "",
+    terminal = false;
+  function consume() {
+    let match;
+    while ((match = /\r?\n\r?\n/.exec(buffer))) {
+      const frame = buffer.slice(0, match.index);
+      buffer = buffer.slice(match.index + match[0].length);
+      let event = "message";
+      const data = [];
+      for (const line of frame.split(/\r?\n/)) {
+        if (line.startsWith("event:")) event = line.slice(6).trim();
+        if (line.startsWith("data:"))
+          data.push(line.slice(5).replace(/^ /, ""));
+      }
+      if (!data.length) continue;
+      const value = JSON.parse(data.join("\n"));
+      onEvent(event, value);
+      if (["completed", "waiting_input", "failed"].includes(event))
+        terminal = true;
+    }
+  }
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      consume();
+    }
+    buffer += decoder.decode();
+    consume();
+    if (!terminal)
+      throw new Error(
+        "连接中断，尚未收到最终状态。请刷新历史任务查看已保存结果；不会自动重发问题。",
+      );
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}

@@ -1,12 +1,14 @@
 """Run from the project root: python -m uvicorn backend.main:app --reload."""
 
 import sqlite3
+import asyncio
+from threading import Thread, Event
 from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import Body, FastAPI, File, Form, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse, RedirectResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import ValidationError
 
 from . import db, knowledge, standards, tasks
@@ -197,6 +199,59 @@ def create_app(path=None):
     def reference_delete(identifier: str):
         standards.delete_standard(identifier, selected_path)
         return Response(status_code=204)
+
+    def decision_stream(payload, task_id=None):
+        # One request-local channel, not a task scheduler. A disconnected browser does not
+        # repeat execution; the worker finishes and saves through the existing tasks module.
+        async def events():
+            queue = asyncio.Queue()
+            loop = asyncio.get_running_loop()
+            disconnected = Event()
+
+            def emit(event, data):
+                if not disconnected.is_set():
+                    encoded = tasks._json(data)
+                    try:
+                        loop.call_soon_threadsafe(queue.put_nowait, (event, encoded))
+                    except RuntimeError:
+                        pass  # Application shutdown; no browser remains to receive events.
+
+            def work():
+                try:
+                    options = dict(path=selected_path,
+                                   on_started=lambda task: emit("task_started", task),
+                                   on_round=lambda record: emit("round", record),
+                                   on_tool=lambda record: emit("tool", tasks.public_tool_record(record)))
+                    result = (tasks.reply_task(task_id, payload, **options) if task_id
+                              else tasks.create_task(payload, **options))
+                    emit(result["status"], result)  # task_detail after final SQLite save
+                except Exception as exc:
+                    from .agent import _error_message
+                    emit("failed", {"error": _error_message(exc)})
+                finally:
+                    emit("end", None)
+
+            Thread(target=work, daemon=True, name="decision-request").start()
+            try:
+                while True:
+                    event, data = await queue.get()
+                    if event == "end":
+                        break
+                    yield f"event: {event}\ndata: {data}\n\n"
+            finally:
+                disconnected.set()
+
+        return StreamingResponse(events(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    @app.post("/api/decision/tasks/stream", tags=["智能决策"])
+    def decision_create_stream(payload: DecisionCreate):
+        return decision_stream(payload.model_dump(exclude_unset=True))
+
+    @app.post("/api/decision/tasks/{task_id}/reply/stream", tags=["智能决策"])
+    def decision_reply_stream(task_id: str, payload: DecisionReply):
+        return decision_stream(payload.model_dump(exclude_unset=True), task_id)
+
     @app.post("/api/decision/tasks", tags=["智能决策"], status_code=201)
     def decision_create(payload: DecisionCreate):
         return tasks.create_task(payload.model_dump(exclude_unset=True), path=selected_path)

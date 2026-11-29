@@ -24,4 +24,10 @@ export PATH="$HOME/.cache/codex-runtimes/codex-primary-runtime/dependencies/node
 ```
 
 模型密钥只由后端读取项目根目录的本地 `.env`，不要配置到前端或使用 `VITE_` 前缀。
-本阶段智能决策页只提供输入入口与历史列表，发送功能待下一阶段联调。
+智能决策支持真实任务、SSE执行详情、补充问答、报告、工具数据图表和任务内引用。
+任务运行期间禁止重复发送或切换页面；连接中断后通过历史列表或“刷新任务”查看已保存结果，不自动重发。
+临时CSV/TXT须使用UTF-8编码，每个文件不超过200KB；仅用于本次分析，不导入养殖业务表。
+
+后端保留普通决策接口，并提供 `POST /api/decision/tasks/stream` 和
+`POST /api/decision/tasks/{task_id}/reply/stream`；附件使用请求模型已有的 `attachments` 字段。
+实际模型、Embedding地址和密钥继续配置在项目根目录本地 `.env`。

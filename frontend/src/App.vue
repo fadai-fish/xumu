@@ -9,7 +9,8 @@ const page = ref("decision"),
   historyError = ref(""),
   historyLoading = ref(false),
   selectedTask = ref(null),
-  draft = ref(0);
+  draft = ref(0),
+  decisionBusy = ref(false);
 const nav = [
   { key: "decision", title: "智能决策", icon: "◈" },
   { key: "farm", title: "养殖数据管理", icon: "▤" },
@@ -32,7 +33,12 @@ async function loadHistory() {
     historyLoading.value = false;
   }
 }
+function taskUpdated(task) {
+  selectedTask.value = { id: task.id, title: task.title, status: task.status };
+  loadHistory();
+}
 function newDecision() {
+  if (decisionBusy.value) return;
   selectedTask.value = null;
   draft.value++;
   page.value = "decision";
@@ -49,13 +55,18 @@ onMounted(loadHistory);
     ><span class="business-date">业务截止日 2026-08-15</span>
   </header>
   <aside class="sidebar">
-    <el-button class="new-decision" type="primary" @click="newDecision"
+    <el-button
+      class="new-decision"
+      :disabled="decisionBusy"
+      type="primary"
+      @click="newDecision"
       >＋ 新建决策</el-button
     >
     <nav>
       <button
         v-for="n in nav"
         :key="n.key"
+        :disabled="decisionBusy"
         :class="{ active: page === n.key }"
         @click="page = n.key"
       >
@@ -77,6 +88,7 @@ onMounted(loadHistory);
       v-for="task in history"
       :key="task.id"
       class="history-item"
+      :disabled="decisionBusy"
       :class="{ selected: selectedTask?.id === task.id }"
       @click="
         selectedTask = task;
@@ -94,9 +106,13 @@ onMounted(loadHistory);
   </aside>
   <main class="main-content">
     <DecisionPage
-      v-if="page === 'decision'"
+      v-show="page === 'decision'"
       :key="draft"
       :selected-task="selectedTask"
-    /><FarmDataPage v-else-if="page === 'farm'" /><KnowledgePage v-else />
+      @busy="decisionBusy = $event"
+      @task-updated="taskUpdated"
+    /><FarmDataPage v-if="page === 'farm'" /><KnowledgePage
+      v-if="page === 'knowledge'"
+    />
   </main>
 </template>

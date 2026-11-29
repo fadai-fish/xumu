@@ -1,13 +1,26 @@
 <script setup>
-import { onMounted, ref } from "vue";
-import { api } from "../api";
+import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
+import { api, streamDecision } from "../api";
+import DecisionReport from "../components/DecisionReport.vue";
+import DecisionCharts from "../components/DecisionCharts.vue";
+import ExecutionPanel from "../components/ExecutionPanel.vue";
 const props = defineProps({ selectedTask: Object });
+const emit = defineEmits(["busy", "task-updated"]);
 const question = ref(""),
   objects = ref([]),
   groups = ref([]),
-  error = ref(""),
+  objectError = ref(""),
   loading = ref(false),
-  attachment = ref(null);
+  attachments = ref([]),
+  scenario = ref(null);
+const task = ref(null),
+  busy = ref(false),
+  fetching = ref(false),
+  error = ref(""),
+  disconnected = ref(false),
+  reply = ref("");
+let controller,
+  viewRequest = 0;
 const scenes = [
   {
     title: "营养智能决策",
@@ -38,9 +51,25 @@ const scenes = [
       "比较PG-001在2026年8月1日末至8日末和8日末至15日末的生产指标，估算达到110kg还需多少天。",
   },
 ];
-async function load() {
+
+const statuses = {
+  running: "运行中",
+  waiting_input: "等待补充",
+  completed: "已完成",
+  failed: "失败",
+};
+const statusText = computed(() =>
+  task.value?.limited_conclusion
+    ? "有限结论 · 分析未完整完成"
+    : statuses[task.value?.status] || "",
+);
+function setBusy(value) {
+  busy.value = value;
+  emit("busy", value || fetching.value);
+}
+async function loadObjects() {
   loading.value = true;
-  error.value = "";
+  objectError.value = "";
   try {
     const lists = await Promise.all(
       ["pig_batches", "pig_houses", "breeding_pigs"].map((t) => api(`/${t}`)),
@@ -53,96 +82,417 @@ async function load() {
       })),
     }));
   } catch (e) {
-    error.value = e.message;
+    objectError.value = e.message;
   } finally {
     loading.value = false;
   }
 }
-onMounted(load);
+async function loadTask(id, force = false) {
+  if (!id || busy.value || (!force && task.value?.id === id)) return;
+  const request = ++viewRequest;
+  fetching.value = true;
+  emit("busy", true);
+  error.value = "";
+  disconnected.value = false;
+  try {
+    const result = await api(`/decision/tasks/${encodeURIComponent(id)}`);
+    if (request === viewRequest) {
+      task.value = result;
+      reply.value = "";
+      attachments.value = [];
+    }
+  } catch (e) {
+    if (request === viewRequest) {
+      task.value = null;
+      error.value = e.message;
+    }
+  } finally {
+    if (request === viewRequest) {
+      fetching.value = false;
+      emit("busy", false);
+    }
+  }
+}
+watch(
+  () => props.selectedTask?.id,
+  (id) => loadTask(id),
+  { immediate: true },
+);
+onMounted(loadObjects);
+onBeforeUnmount(() => {
+  viewRequest++;
+  controller?.abort();
+});
+function chooseScene(s, index) {
+  question.value = s.example;
+  scenario.value = ["nutrition", "environment", "breeding", "production"][
+    index
+  ];
+}
+function chooseFiles(event) {
+  attachments.value = Array.from(event.target.files || []);
+  event.target.value = "";
+}
+async function readFiles() {
+  return Promise.all(
+    attachments.value.map(async (file) => {
+      if (!/\.(csv|txt)$/i.test(file.name))
+        throw new Error("临时附件仅支持CSV和TXT。");
+      if (file.size > 200000)
+        throw new Error(`${file.name} 超过200KB，请缩小附件。`);
+      let content;
+      try {
+        content = new TextDecoder("utf-8", { fatal: true }).decode(
+          await file.arrayBuffer(),
+        );
+      } catch {
+        throw new Error(`${file.name} 须使用UTF-8编码。`);
+      }
+      return { filename: file.name, content };
+    }),
+  );
+}
+async function submit(isReply = false) {
+  if (busy.value || fetching.value) return;
+  const text = (isReply ? reply.value : question.value).trim();
+  if (!text) {
+    error.value = "请填写问题或补充说明。";
+    return;
+  }
+  setBusy(true);
+  error.value = "";
+  disconnected.value = false;
+  let started = false;
+  try {
+    const files = await readFiles();
+    const payload = isReply
+      ? { answer: text }
+      : {
+          question: text,
+          objects: objects.value.map((value) => {
+            const split = value.indexOf(":");
+            return {
+              object_type: value.slice(0, split),
+              identifier: value.slice(split + 1),
+            };
+          }),
+          ...(scenario.value ? { scenario: scenario.value } : {}),
+        };
+    if (files.length) payload.attachments = files;
+    const path = isReply
+      ? `/decision/tasks/${encodeURIComponent(task.value.id)}/reply/stream`
+      : "/decision/tasks/stream";
+    controller = new AbortController();
+    await streamDecision(
+      path,
+      payload,
+      (event, data) => {
+        if (event === "task_started") {
+          started = true;
+          task.value = data;
+          reply.value = "";
+          attachments.value = [];
+          emit("task-updated", data);
+        } else if (event === "round" && task.value) {
+          task.value.round_tools.push(data);
+          task.value.loaded_skills = data.loaded_skills;
+        } else if (event === "tool" && task.value) {
+          if (
+            !task.value.tool_calls.some(
+              (c) => c.tool_call_id === data.tool_call_id,
+            )
+          )
+            task.value.tool_calls.push(data);
+          task.value.loaded_skills = data.loaded_skills;
+        } else if (["completed", "waiting_input", "failed"].includes(event)) {
+          if (data.id) {
+            task.value = data;
+            emit("task-updated", data);
+          } else {
+            error.value = data.error || "任务请求失败";
+          }
+        }
+      },
+      controller.signal,
+    );
+  } catch (e) {
+    error.value = e.message || "决策连接中断。";
+    if (started) {
+      disconnected.value = true;
+      error.value += " 请刷新历史查看已保存结果，不会自动重发问题。";
+    }
+  } finally {
+    controller = null;
+    setBusy(false);
+  }
+}
+const conversation = computed(() => {
+  if (!task.value) return [];
+  const inputs = task.value.user_inputs?.length
+    ? task.value.user_inputs
+    : [{ text: task.value.question, context: {} }];
+  const asks = (task.value.tool_calls || [])
+    .map((c, index) => ({ ...c, index }))
+    .filter((c) => c.name === "ask_user" && c.status === "success");
+  const items = [];
+  inputs.forEach((input, index) => {
+    items.push({
+      type: "user",
+      text: input.text,
+      attachments: input.context?.attachments || [],
+      index,
+    });
+    const start = input.tool_call_offset,
+      next = inputs[index + 1]?.tool_call_offset;
+    const questions =
+      start == null
+        ? asks[index]
+          ? [asks[index]]
+          : []
+        : asks.filter(
+            (c) => c.index >= start && (next == null || c.index < next),
+          );
+    for (const q of questions)
+      items.push({
+        type: "question",
+        text: q.result.question,
+        index: q.tool_call_id,
+      });
+  });
+  return items;
+});
 </script>
 <template>
-  <div class="decision-home">
+  <div
+    v-loading="fetching"
+    :class="task ? 'decision-workspace' : 'decision-home'"
+  >
     <el-alert
-      v-if="selectedTask"
-      type="info"
+      v-if="error"
+      :title="error"
+      type="error"
       :closable="false"
-      :title="`已选择历史任务：${selectedTask.title}`"
-      description="本阶段支持选择历史任务；完整报告、图表与引用展示待下一阶段联调。"
       class="feedback"
     />
-    <div class="hero-heading">
-      <span class="eyebrow">SMART FARMING · ASSISTED DECISIONS</span>
-      <h1>让每一份养殖数据<br /><span>成为有依据的决策。</span></h1>
-      <p>围绕营养、环境、育种与生产，在一个入口描述你的养殖问题。</p>
-    </div>
-    <div class="scene-grid">
-      <button
-        v-for="s in scenes"
-        :key="s.title"
-        class="scene-card"
-        @click="question = s.example"
-      >
-        <span class="scene-icon">{{ s.icon }}</span>
-        <div>
-          <h3>{{ s.title }}</h3>
-          <p>{{ s.description }}</p>
-        </div>
-        <span class="scene-arrow">↗</span>
-      </button>
-    </div>
-    <section class="composer">
-      <el-input
-        v-model="question"
-        type="textarea"
-        :rows="4"
-        resize="vertical"
-        aria-label="养殖问题"
-        placeholder="描述你想了解的问题，也可选择上方场景填入示例…"
-      />
-      <div class="composer-controls">
-        <el-select
-          v-model="objects"
-          multiple
-          collapse-tags
-          :max-collapse-tags="2"
-          filterable
-          :loading="loading"
-          aria-label="关联养殖对象"
-          placeholder="关联猪群、猪舍或多个种猪"
-          style="flex: 1; min-width: 260px"
-          ><el-option-group
-            v-for="group in groups"
-            :key="group.label"
-            :label="group.label"
-            ><el-option
-              v-for="o in group.items"
-              :key="o.value"
-              :value="o.value"
-              :label="o.label" /></el-option-group
-        ></el-select>
-        <label class="file-button"
-          >＋ 临时附件<input
-            type="file"
-            class="hidden"
-            accept=".csv,.txt"
-            aria-label="临时数据附件"
-            @change="attachment = $event.target.files[0] || null" /></label
-        ><el-button type="primary" disabled>发送 · 待联调</el-button>
+    <el-button
+      v-if="error && selectedTask?.id && !task"
+      @click="loadTask(selectedTask.id, true)"
+      >重新加载任务</el-button
+    >
+    <template v-if="!task">
+      <div class="hero-heading">
+        <span class="eyebrow">SMART FARMING · ASSISTED DECISIONS</span>
+        <h1>让每一份养殖数据<br /><span>成为有依据的决策。</span></h1>
+        <p>围绕营养、环境、育种与生产，在一个入口描述你的养殖问题。</p>
       </div>
-      <div v-if="attachment" class="attachment">
-        {{ attachment.name }}
-        <el-button link @click="attachment = null">移除</el-button
-        ><span class="muted">仅本页暂存，尚未上传</span>
+      <div class="scene-grid">
+        <button
+          v-for="(s, i) in scenes"
+          :key="s.title"
+          class="scene-card"
+          :disabled="busy"
+          @click="chooseScene(s, i)"
+        >
+          <span class="scene-icon">{{ s.icon }}</span>
+          <div>
+            <h3>{{ s.title }}</h3>
+            <p>{{ s.description }}</p>
+          </div>
+          <span class="scene-arrow">↗</span>
+        </button>
+      </div>
+      <section class="composer">
+        <el-input
+          v-model="question"
+          :disabled="busy"
+          type="textarea"
+          :rows="4"
+          resize="vertical"
+          aria-label="养殖问题"
+          placeholder="描述养殖问题，可关联档案或提供临时数据…"
+        />
+        <div class="composer-controls">
+          <el-select
+            v-model="objects"
+            :disabled="busy"
+            multiple
+            collapse-tags
+            :max-collapse-tags="2"
+            filterable
+            :loading="loading"
+            aria-label="关联养殖对象"
+            placeholder="关联猪群、猪舍或多个种猪（可选）"
+            style="flex: 1; min-width: 260px"
+            ><el-option-group
+              v-for="group in groups"
+              :key="group.label"
+              :label="group.label"
+              ><el-option
+                v-for="o in group.items"
+                :key="o.value"
+                :value="o.value"
+                :label="o.label" /></el-option-group></el-select
+          ><label class="file-button"
+            >＋ 临时附件<input
+              type="file"
+              multiple
+              class="hidden"
+              :disabled="busy"
+              accept=".csv,.txt"
+              aria-label="临时数据附件"
+              @change="chooseFiles" /></label
+          ><el-button
+            type="primary"
+            :loading="busy"
+            :disabled="!question.trim()"
+            @click="submit(false)"
+            >{{ busy ? "正在创建任务…" : "发送问题" }}</el-button
+          >
+        </div>
+        <div v-for="(file, i) in attachments" :key="i" class="attachment">
+          {{ file.name
+          }}<el-button link :disabled="busy" @click="attachments.splice(i, 1)"
+            >移除</el-button
+          >
+        </div>
+        <el-alert
+          v-if="objectError"
+          :title="objectError"
+          type="error"
+          :closable="false"
+        /><el-button v-if="objectError" link @click="loadObjects"
+          >重新加载对象</el-button
+        >
+      </section>
+      <p class="decision-note">
+        可直接提出跨领域问题。临时CSV /
+        TXT仅用于当前分析，不写入养殖档案与记录。
+      </p>
+    </template>
+    <template v-else>
+      <div class="task-heading">
+        <div>
+          <span class="eyebrow">INTELLIGENT DECISION</span>
+          <h1>智能决策</h1>
+          <p class="muted small">
+            任务 {{ task.id }} · 创建 {{ task.created_at?.replace("T", " ") }} ·
+            更新 {{ task.updated_at?.replace("T", " ") }}
+          </p>
+        </div>
+        <el-tag
+          :type="
+            task.status === 'failed'
+              ? 'danger'
+              : task.limited_conclusion || task.status === 'waiting_input'
+                ? 'warning'
+                : task.status === 'completed'
+                  ? 'success'
+                  : 'info'
+          "
+          size="large"
+          data-testid="task-status"
+          >{{ statusText }}</el-tag
+        ><el-button v-if="!busy" @click="loadTask(task.id, true)"
+          >刷新任务</el-button
+        >
       </div>
       <el-alert
-        v-if="error"
-        :title="error"
-        type="error"
+        v-if="task.limited_conclusion"
+        type="warning"
+        title="工具调用达到上限，当前报告仅为有限结论，不代表完整分析成功。"
         :closable="false"
-      /><el-button v-if="error" link @click="load">重新加载对象</el-button>
-    </section>
-    <p class="decision-note">
-      当前可维护养殖数据与知识资源。正式决策、追问与报告将在下一阶段接入。
-    </p>
+        class="feedback"
+      />
+      <el-alert
+        v-if="task.status === 'failed'"
+        type="error"
+        :title="task.error || '任务执行失败'"
+        description="可查看已取得的结果；重新分析请新建决策。"
+        :closable="false"
+        class="feedback"
+      />
+      <el-alert
+        v-if="task.status === 'running'"
+        type="info"
+        :title="
+          busy
+            ? 'Agent正在分析，右侧展示实际执行事件。'
+            : task.status_note || '尚无最终状态，请刷新任务查看已保存结果。'
+        "
+        :closable="false"
+        class="feedback"
+      />
+      <div class="decision-columns">
+        <div class="decision-main">
+          <section class="conversation">
+            <div
+              v-for="(item, index) in conversation"
+              :key="index"
+              :class="['conversation-message', item.type]"
+            >
+              <strong>{{
+                item.type === "user"
+                  ? item.index === 0
+                    ? "用户问题"
+                    : "用户补充"
+                  : "需要补充的信息"
+              }}</strong>
+              <p>{{ item.text }}</p>
+              <details
+                v-for="(file, i) in item.attachments"
+                :key="i"
+                class="conversation-attachment"
+              >
+                <summary>附件 · {{ file.filename }}</summary>
+                <pre class="snippet">{{ file.content }}</pre>
+              </details>
+            </div>
+          </section>
+          <section
+            v-if="task.status === 'waiting_input' && !busy && !disconnected"
+            class="panel reply-panel"
+          >
+            <h3>补充后继续原任务</h3>
+            <p>{{ task.pending_question?.question }}</p>
+            <el-input
+              v-model="reply"
+              type="textarea"
+              :rows="3"
+              aria-label="补充回答"
+              placeholder="补充必要信息，也可明确修改分析条件…"
+            />
+            <div class="composer-controls">
+              <label class="file-button"
+                >＋ 补充附件<input
+                  type="file"
+                  multiple
+                  class="hidden"
+                  accept=".csv,.txt"
+                  aria-label="补充数据附件"
+                  @change="chooseFiles" /></label
+              ><el-button
+                type="primary"
+                :disabled="!reply.trim()"
+                @click="submit(true)"
+                >提交补充并继续</el-button
+              >
+            </div>
+            <div v-for="(file, i) in attachments" :key="i" class="attachment">
+              {{ file.name
+              }}<el-button link @click="attachments.splice(i, 1)"
+                >移除</el-button
+              >
+            </div>
+          </section>
+          <DecisionReport
+            v-if="task.report"
+            :report="task.report"
+            :citations="task.citations"
+          />
+          <DecisionCharts :task="task" />
+        </div>
+        <ExecutionPanel :task="task" :busy="busy" />
+      </div>
+    </template>
   </div>
 </template>
