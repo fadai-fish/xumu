@@ -412,22 +412,36 @@ p {
   height: 310px;
 }
 .decision-home {
-  max-width: 890px;
-  margin: 45px auto 0;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding-top: 8px;
 }
-.hero-heading h1 {
-  font-size: 36px;
-  line-height: 1.5;
-  letter-spacing: -0.6px;
-  margin-top: 14px;
+.human-home-layout {
+  display: grid;
+  grid-template-columns: minmax(280px, .8fr) minmax(0, 1.5fr);
+  align-items: stretch;
+  gap: clamp(24px, 3vw, 52px);
+  min-height: min(720px, calc(100dvh - 160px));
 }
-.hero-heading h1 span {
-  color: #176b50;
+.human-welcome {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 16px 24px;
+  background: linear-gradient(160deg, #edf4ee, #e2eee6);
+  border: 1px solid #dce8df;
+  border-radius: 22px;
 }
-.hero-heading p {
-  color: #7d8c82;
-  margin: 15px 0 28px;
-}
+.human-greeting { max-width: 300px; align-self: center; margin: 18px 0 0; text-align: center; font-size: 13px; color: #637d6b; line-height: 1.9; }
+.human-home-content { display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 24px 0; }
+.home-introduction { margin-bottom: 25px; }
+.home-introduction h1 { font-size: 25px; }
+.home-introduction p { color: #758779; font-size: 13px; margin: 8px 0 0; }
+.human-home-content .scene-card { padding: 20px 14px; gap: 10px; }
+.human-home-content .scene-card h3 { font-size: 14px; }
+.human-home-content .scene-card p { font-size: 11px; }
+.human-home-content .composer { margin-top: 28px; }
+.human-home-content .decision-note { text-align: left; font-size: 11px; margin-bottom: 0; }
 .scene-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -623,9 +637,6 @@ p {
   }
   .main-content {
     margin-left: 210px;
-  }
-  .decision-home {
-    margin-top: 20px;
   }
   .scene-card {
     padding: 18px 13px;
@@ -1005,4 +1016,87 @@ button:disabled {
   .execution-panel {
     padding: 15px !important;
   }
+}
+
+/* Compact decision results; full saved reports and tool data remain expandable. */
+.decision-workspace .task-heading { margin-bottom: 12px; gap: 12px; }
+.decision-workspace .task-heading h1 { font-size: 23px; margin: 2px 0 5px; }
+.decision-workspace .task-heading .eyebrow { display: none; }
+.decision-workspace .task-heading p { margin: 0; font-size: 10px; }
+.decision-columns { gap: 18px; grid-template-columns: minmax(0, 1fr) 292px; }
+.decision-workspace .conversation-message { padding: 10px 14px; margin: 0 0 10px; font-size: 13px; }
+.decision-workspace .conversation-message p { margin: 4px 0 0; line-height: 1.6; }
+.decision-workspace .conversation { max-height: 180px; overflow: auto; margin-bottom: 10px; }
+.overview-heading { display: flex; align-items: baseline; gap: 12px; }
+.overview-heading h2, .decision-workspace .report-panel > h2 { font-size: 16px; margin: 0; }
+.core-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 8px 0 12px; }
+.core-metrics .metric-card { padding: 8px 10px; }
+.core-metrics .metric-card strong { font-size: 23px; margin: 5px 0; }
+.core-metrics .metric-card > small { display: block; line-height: 1.5; }
+.core-metrics .metric-card strong small { white-space: nowrap; }
+.core-metrics .metric-scope { font-size: 9px; overflow-wrap: anywhere; }
+.primary-visuals { display: grid; gap: 12px; margin-bottom: 12px; }
+.primary-visuals.dual { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.decision-workspace .primary-visual { padding: 12px 14px; min-width: 0; }
+.primary-visual h3 { margin: 0; font-size: 14px; }
+.primary-visual .data-scope { margin: 5px 0; padding: 0; border: 0; font-size: 10px; }
+.decision-workspace .compact-table { display: table; margin: 8px 0 0; font-size: 11px; }
+.compact-table th, .compact-table td { min-width: 0; padding: 7px 6px; }
+.compact-table small { min-width: 0; font-size: 9px; }
+.decision-workspace .trend.compact { border: 0; padding: 0; margin: 4px 0 0; }
+.decision-workspace .trend.compact .row { justify-content: flex-end; margin-bottom: 0; }
+.decision-workspace .trend.compact .chart { height: 150px; }
+.decision-workspace .trend.compact .metric-select { width: 140px; }
+.decision-workspace .report-panel { padding: 14px 18px; margin-bottom: 12px; }
+.decision-workspace .markdown-report { margin-top: 8px; font-size: 13px; line-height: 1.7; }
+.decision-workspace .markdown-report p { margin: 6px 0; }
+.decision-workspace .markdown-report h1, .decision-workspace .markdown-report h2, .decision-workspace .markdown-report h3 { font-size: 14px; margin: 10px 0 5px; }
+.report-preview { max-height: 300px; overflow: hidden; }
+.report-sources { margin-top: 10px; padding-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+.report-sources h3 { width: 100%; margin: 0 0 2px; font-size: 12px; }
+.source-item { width: auto; max-width: 100%; padding: 5px 8px; background: #f2f7f3; border-radius: 5px; font-size: 11px; }
+.source-item small { display: none; }
+.metric-details { padding: 14px 18px; }
+.metric-details summary, .full-report summary { color: #337553; font-size: 13px; cursor: pointer; }
+.metric-details .tool-data { border-top: 1px solid #e2eae4; padding-top: 12px; }
+.full-report { margin-top: 12px; }
+.raw-data { margin-top: 14px; }
+.raw-data pre { max-height: 300px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (min-width: 1700px) {
+  .decision-columns { grid-template-columns: minmax(0, 1fr) 330px; }
+  .decision-workspace .trend.compact .chart { height: 175px; }
+}
+@media (max-width: 1200px) {
+  .core-metrics { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .primary-visuals.dual { grid-template-columns: 1fr; }
+}
+
+.main-content:has(> .decision-workspace:not([style*="display: none"])) { padding-top: 90px; }
+.primary-visual .compact-table th, .primary-visual .compact-table td { padding: 5px; }
+.table-unit { font-size: 9px; font-weight: 400; color: #718577; }
+.decision-workspace .primary-visual .trend.compact .chart { height: 136px; }
+
+.decision-workspace .execution-panel { max-height: calc(100dvh - 180px); }
+
+/* The compact assistant shares the existing title row rather than adding a report panel. */
+.decision-workspace .task-heading { flex-wrap: nowrap; gap: 16px; }
+.decision-workspace .task-heading > .digital-human { flex: 0 0 auto; max-width: 310px; }
+.decision-workspace .task-heading .task-title { border-left: 1px solid #dce5df; padding-left: 16px; }
+.decision-workspace .task-heading .task-title h1 { font-size: 20px; }
+.app-header .brand-mark { flex-shrink: 0; }
+@media (max-width: 1200px) {
+  .human-home-layout { grid-template-columns: 250px minmax(0, 1fr); gap: 20px; }
+  .human-welcome { padding: 16px; }
+  .human-home-content .scene-grid { gap: 8px; }
+  .human-home-content .scene-icon { width: 32px; height: 32px; font-size: 17px; }
+  .human-home-content .scene-arrow { display: none; }
+  .decision-workspace .task-heading { flex-wrap: wrap; }
+}
+@media (max-width: 1000px) {
+  .human-home-layout { grid-template-columns: 1fr; }
+  .human-welcome { flex-direction: row; align-items: center; gap: 24px; }
+  .human-welcome .digital-human { width: 180px; flex: 0 0 180px; }
+  .human-greeting { text-align: left; }
+  .human-home-content { padding: 0; }
+  .app-header .business-date { display: none; }
 }

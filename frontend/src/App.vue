@@ -49,7 +49,7 @@ onMounted(loadHistory);
   <header class="app-header">
     <div class="brand-mark">禾</div>
     <strong
-      >大模型驱动的生猪智慧养殖辅助决策系统
+      >大模型驱动的生猪养殖数字人交互式辅助决策系统
       <span class="version">V1.0</span></strong
     ><span class="demo-badge">模拟数据</span
     ><span class="business-date">业务截止日 2026-08-15</span>
@@ -100,7 +100,7 @@ onMounted(loadHistory);
     </button>
     <div class="sidebar-footer">
       <span class="status-dot"></span> 本机单用户工作空间<br /><small
-        >生猪智慧养殖 · 辅助决策</small
+        >生猪养殖 · 数字人交互式辅助决策</small
       >
     </div>
   </aside>

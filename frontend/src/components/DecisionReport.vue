@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from "vue";
+import { computed, ref, onMounted, onBeforeUnmount, watch, nextTick } from "vue";
 import MarkdownIt from "markdown-it";
 import DOMPurify from "dompurify";
 import { safeUrl } from "../api";
@@ -7,6 +7,13 @@ const props = defineProps({
   report: String,
   citations: { type: Array, default: () => [] },
 });
+const preview = ref(null), overflow = ref(false);
+function measure() { overflow.value = !!preview.value && preview.value.scrollHeight > preview.value.clientHeight + 2; }
+onMounted(() => nextTick(measure));
+watch(() => props.report, () => nextTick(measure));
+let observer;
+onBeforeUnmount(() => observer?.disconnect());
+onMounted(() => { observer = new ResizeObserver(measure); if (preview.value) observer.observe(preview.value); });
 const selected = ref(null),
   opened = ref(false);
 const md = new MarkdownIt({ html: false, linkify: false, breaks: true });
@@ -45,9 +52,9 @@ function click(event) {
 </script>
 <template>
   <section class="panel report-panel">
-    <span class="eyebrow">DECISION REPORT</span>
-    <h2>决策报告</h2>
-    <div class="markdown-report" @click="click" v-html="rendered"></div>
+    <h2>决策结论与建议</h2>
+    <div ref="preview" class="markdown-report report-preview" @click="click" v-html="rendered"></div>
+    <p v-if="overflow" class="muted small">报告较长，下方可展开完整报告。</p>
     <div v-if="citations.length" class="report-sources">
       <h3>本任务知识来源</h3>
       <button
@@ -61,6 +68,10 @@ function click(event) {
         }}<small>{{ c.source_id }} · {{ c.location || "未提供定位" }}</small>
       </button>
     </div>
+    <details v-if="overflow" class="full-report">
+      <summary>展开完整决策报告</summary>
+      <div class="markdown-report" @click="click" v-html="rendered"></div>
+    </details>
   </section>
   <el-dialog v-model="opened" title="知识引用详情" width="780px">
     <template v-if="selected"

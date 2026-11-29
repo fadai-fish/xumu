@@ -4,6 +4,7 @@ import { api, streamDecision } from "../api";
 import DecisionReport from "../components/DecisionReport.vue";
 import DecisionCharts from "../components/DecisionCharts.vue";
 import ExecutionPanel from "../components/ExecutionPanel.vue";
+import DigitalHuman from "../components/DigitalHuman.vue";
 const props = defineProps({ selectedTask: Object });
 const emit = defineEmits(["busy", "task-updated"]);
 const question = ref(""),
@@ -63,6 +64,18 @@ const statusText = computed(() =>
     ? "有限结论 · 分析未完整完成"
     : statuses[task.value?.status] || "",
 );
+// A display mapping only; no independent digital-human task lifecycle.
+const human = computed(() => {
+  if (disconnected.value) return { state: "error", text: "连接异常，请刷新任务查看结果" };
+  if (error.value) return { state: "error", text: "请求异常，请查看页面提示" };
+  if (busy.value) return { state: "thinking", text: "正在分析养殖问题" };
+  if (task.value?.status === "failed") return { state: "error", text: "任务执行异常，请查看错误详情" };
+  if (task.value?.limited_conclusion) return { state: "idle", text: "分析受限，仅取得有限结论" };
+  if (task.value?.status === "waiting_input") return { state: "waiting", text: "需要您补充信息" };
+  if (task.value?.status === "completed") return { state: "finished", text: "分析已完成" };
+  if (task.value?.status === "running") return { state: "idle", text: "任务尚未完成，状态待刷新" };
+  return { state: "idle", text: "等待您的提问" };
+});
 function setBusy(value) {
   busy.value = value;
   emit("busy", value || fetching.value);
@@ -280,11 +293,13 @@ const conversation = computed(() => {
       >重新加载任务</el-button
     >
     <template v-if="!task">
-      <div class="hero-heading">
-        <span class="eyebrow">SMART FARMING · ASSISTED DECISIONS</span>
-        <h1>让每一份养殖数据<br /><span>成为有依据的决策。</span></h1>
-        <p>围绕营养、环境、育种与生产，在一个入口描述你的养殖问题。</p>
-      </div>
+      <div class="human-home-layout">
+        <aside class="human-welcome">
+          <DigitalHuman :state="human.state" :status-text="human.text" />
+          <p class="human-greeting">您好，我是您的养殖决策助手。<br />您可以向我咨询营养、环控、育种和生产方面的问题。</p>
+        </aside>
+        <div class="human-home-content">
+          <div class="home-introduction"><span class="eyebrow">养殖问题 · 专业分析</span><h1>从您的养殖问题开始</h1><p>选择一个场景，或直接输入问题。</p></div>
       <div class="scene-grid">
         <button
           v-for="(s, i) in scenes"
@@ -368,10 +383,13 @@ const conversation = computed(() => {
         可直接提出跨领域问题。临时CSV /
         TXT仅用于当前分析，不写入养殖档案与记录。
       </p>
+        </div>
+      </div>
     </template>
     <template v-else>
       <div class="task-heading">
-        <div>
+        <DigitalHuman compact :state="human.state" :status-text="human.text" />
+        <div class="task-title">
           <span class="eyebrow">INTELLIGENT DECISION</span>
           <h1>智能决策</h1>
           <p class="muted small">
@@ -484,12 +502,9 @@ const conversation = computed(() => {
               >
             </div>
           </section>
-          <DecisionReport
-            v-if="task.report"
-            :report="task.report"
-            :citations="task.citations"
-          />
-          <DecisionCharts :task="task" />
+          <DecisionCharts :task="task">
+            <DecisionReport v-if="task.report" :key="task.id + task.updated_at" :report="task.report" :citations="task.citations" />
+          </DecisionCharts>
         </div>
         <ExecutionPanel :task="task" :busy="busy" />
       </div>

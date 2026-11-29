@@ -1,16 +1,9 @@
 <script setup>
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import TrendChart from "./TrendChart.vue";
 const props = defineProps({ task: Object });
-const professional = [
-  "analyze_nutrition",
-  "analyze_temporary_nutrition",
-  "analyze_environment",
-  "compare_reproduction",
-  "analyze_growth",
-  "compare_growth_periods",
-  "estimate_market_days",
-];
+import { selectResults } from "./decisionResults";
+const detailsOpen = ref(false);
 const names = {
   analyze_nutrition: "营养摄入",
   analyze_temporary_nutrition: "临时营养摄入",
@@ -43,36 +36,66 @@ const fmt = (v) =>
   v == null
     ? "—"
     : typeof v === "number"
-      ? new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 3 }).format(v)
+      ? new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 }).format(v)
       : v;
-// Only the current user turn supplies the primary metrics. Earlier results stay in the trace.
-// Keep different argument sets separate and label them; do not infer which period a report meant.
-const calls = computed(() => {
-  const offset = props.task.user_inputs?.at(-1)?.tool_call_offset;
-  const current = (props.task.tool_calls || [])
-    .slice(offset ?? 0)
-    .filter((c) => c.status === "success" && professional.includes(c.name));
-  const latest = new Map();
-  for (const c of current) {
-    const key =
-      c.name +
-      JSON.stringify(c.arguments, Object.keys(c.arguments || {}).sort());
-    latest.set(key, c);
+const selection = computed(() => selectResults(props.task));
+const calls = computed(() => selection.value.active);
+const allDetails = computed(() => [...calls.value, ...selection.value.historical.map(c => ({...c, historical: true}))]);
+// Main display chooses one explicit scope per domain; all other scopes stay labelled in details.
+const featured = computed(() => {
+  const map = new Map();
+  for (const c of calls.value) {
+    const kind = c.name.includes("nutrition") ? "nutrition" : c.name === "analyze_environment" ? "environment" : c.name === "compare_reproduction" ? "breeding" : c.name === "estimate_market_days" ? "market" : "production";
+    const end = x => { const r = x?.result?.current || x?.result?.growth_basis || x?.result || {}; return r.period?.end_end_of_day || r.period?.end || x?.arguments?.end || ""; };
+    if (!map.has(kind) || end(c) >= end(map.get(kind))) map.set(kind, c);
   }
-  const list = [...latest.values()];
-  return list.filter(
-    (c) =>
-      c.name !== "analyze_growth" ||
-      !list.some(
-        (x) =>
-          x.name === "compare_growth_periods" &&
-          [x.result.previous, x.result.current].some(
-            (r) =>
-              r.object?.batch_id === c.result.object?.batch_id &&
-              JSON.stringify(r.period) === JSON.stringify(c.result.period),
-          ),
-      ),
-  );
+  return map;
+});
+function card(label, value, unit, c, note = "") {
+  const r = c.result.current || c.result.growth_basis || c.result;
+  const p = r.period || {}, a = c.arguments || {};
+  const identifier = r.object?.batch_id || r.batch?.batch_id || r.house?.house_id || a.batch_id || a.house_id || "临时日粮";
+  const start = p.start_end_of_day || p.start || a.start, end = p.end_end_of_day || p.end || a.end;
+  return {label, value, unit, scope: [identifier, start && `${start} → ${end}`, c.retained && "沿用前序"].filter(Boolean).join(" · "), note};
+}
+const cards = computed(() => {
+  const f = featured.value, groups = [];
+  const n = f.get("nutrition"), e = f.get("environment"), g = f.get("production"), m = f.get("market");
+  if (g || m) {
+    const c = g || m, r = g ? g.result.current || g.result : m.result.growth_basis || {};
+    groups.push([
+      card("平均日增重", r.adg_kg_head_day ?? m?.result.recent_adg_kg_head_day, "kg/头/天", c),
+      card("料肉比", r.feed_gain_ratio, "kg/kg", c),
+      card("期末体重", r.final_weight_kg ?? m?.result.current_weight_kg, "kg", c),
+      m ? card("达到目标体重", m.result.estimated_days, "天", m, `目标 ${fmt(m.result.target_weight_kg)}kg · 近期日增重不变假设`) : card("日均采食量", r.feed_kg_per_head_day?.mean, "kg/头/天", c),
+    ]);
+  }
+  if (n) {
+    const r = n.result, cp = r.comparisons?.crude_protein_pct;
+    groups.push([
+      card("日均粗蛋白摄入", r.metrics?.crude_protein_g_head_day?.mean, "g/头/天", n),
+      card("单头日均采食量", r.metrics?.feed_kg_per_head_day?.mean, "kg/头/天", n),
+      card("日均总赖氨酸摄入", r.metrics?.total_lysine_g_head_day?.mean, "g/头/天", n),
+      card("日粮粗蛋白", r.metrics?.crude_protein_pct?.mean, "%", n, cp?.target != null ? `参考目标 ${fmt(cp.target)}% · ${judgments[cp.judgment]}` : "适用参考见详细数据"),
+    ]);
+  }
+  if (e) {
+    const r=e.result, t=r.statistics?.temperature_c, cp=r.comparisons?.temperature_c;
+    groups.push([
+      card("平均温度", t?.mean, "℃", e),
+      card("采样最高温度", t?.max, "℃", e),
+      card("采样最高湿度", r.statistics?.humidity_pct?.max, "%", e),
+      card("温度异常样本", cp?.judgment !== "not_evaluated" && cp?.valid_count != null ? (cp.above_count || 0)+(cp.below_count || 0) : null, "个", e, cp?.valid_count != null ? `有效 ${cp.valid_count} 个 · 参考 ${fmt(cp.lower)}～${fmt(cp.upper)}℃` : "适用条件不足或无匹配参考"),
+    ]);
+  }
+  if (groups.length === 1) return n ? [groups[0][1], groups[0][0], ...groups[0].slice(2)] : groups[0];
+  // Across domains take one per domain first, then fill to four, keeping each source scope.
+  return [...groups.map(g => g[0]), ...groups.flatMap(g => g.slice(1))].slice(0, 4);
+});
+const visuals = computed(() => {
+  const f=featured.value, list=[];
+  for (const key of ["production", "breeding", "environment", "nutrition"]) if (f.has(key)) list.push({kind:key, call:f.get(key)});
+  return list.slice(0,2);
 });
 const growthFields = [
   ["initial_weight_kg", "初始体重", "kg"],
@@ -90,6 +113,8 @@ function scope(c) {
       (a.pig_ids || []).join("、") ||
       (c.result.temporary ? "用户临时日粮" : ""),
     a.start && `${a.start} → ${a.end}`,
+    c.result.batch_id && !a.batch_id && c.result.batch_id,
+    c.retained && "沿用前序同范围结果",
     a.split && `分界 ${a.split}`,
     a.parity_min && `第${a.parity_min}至${a.parity_max}胎`,
     a.weight_kg != null && `${a.weight_kg}kg`,
@@ -145,14 +170,39 @@ function limits(c) {
 }
 </script>
 <template>
-  <section v-if="calls.length" class="decision-metrics">
-    <div class="section-heading">
-      <h2>实际工具数据</h2>
-      <p class="muted small">
-        按本次用户输入后取得的结果展示；不同对象和周期分开列出，先前结果可在执行详情中查看。
-      </p>
+  <section v-if="calls.length" class="decision-overview">
+    <div class="overview-heading"><h2>关键指标</h2><span class="muted small">真实工具结果 · 按对象与周期区分</span></div>
+    <div v-if="cards.length" class="metric-cards core-metrics">
+      <div v-for="c in cards" :key="c.label + c.scope" class="metric-card" :title="c.scope">
+        <span>{{ c.label }}</span><strong>{{ fmt(c.value) }} <small>{{ c.unit }}</small></strong>
+        <small v-if="c.note">{{ c.note }}</small><small class="metric-scope">{{ c.scope }}</small>
+      </div>
     </div>
-    <article v-for="c in calls" :key="c.tool_call_id" class="panel tool-data">
+    <div class="primary-visuals" :class="{ dual: visuals.length > 1 }">
+      <article v-for="v in visuals" :key="v.kind" class="panel primary-visual">
+        <h3>{{ names[v.call.name] }}</h3><p class="data-scope">{{ scope(v.call) }}</p>
+        <table v-if="v.kind === 'production'" class="decision-table compact-table">
+          <thead><tr><th>指标</th><th v-for="g in growthParts(v.call)" :key="g.label">{{ g.label }}<small>{{ g.period.start_end_of_day }} → {{ g.period.end_end_of_day }}</small></th></tr></thead>
+          <tbody><tr v-for="[key,label,unit] in growthFields.filter(f => ['adg_kg_head_day','feed_gain_ratio','final_weight_kg'].includes(f[0]))" :key="key"><th>{{ label }}<span class="table-unit">（{{ unit }}）</span></th><td v-for="g in growthParts(v.call)" :key="g.label">{{ fmt(g[key]) }}</td></tr></tbody>
+        </table>
+        <table v-else-if="v.kind === 'breeding'" class="decision-table compact-table">
+          <thead><tr><th>母猪</th><th>记录数</th><th>平均总仔</th><th>平均活仔</th><th>平均断奶</th></tr></thead>
+          <tbody><tr v-for="r in v.call.result.table" :key="r.pig.pig_id"><th>{{ r.pig.pig_id }}</th><td>{{ r.record_count }}</td><td>{{ fmt(r.total_born.mean) }}</td><td>{{ fmt(r.born_alive.mean) }}</td><td>{{ fmt(r.weaned.mean) }}</td></tr></tbody>
+        </table>
+        <TrendChart v-else-if="v.kind === 'environment' && v.call.result.trend?.length" compact :rows="v.call.result.trend" :config="envConfig" />
+        <table v-else-if="v.kind === 'nutrition'" class="decision-table compact-table">
+          <thead><tr><th>日粮指标</th><th>实际值</th><th>参考目标 / 范围</th><th>判断</th></tr></thead>
+          <tbody><tr v-for="(item,key) in v.call.result.comparisons" :key="key"><th>{{ labels[key] }}</th><td>{{ fmt(item.actual_mean) }} {{ item.unit }}</td><td>{{ item.judgment === 'not_evaluated' ? '无适用参考' : item.target != null ? fmt(item.target) : `${fmt(item.lower)}～${fmt(item.upper)}` }}<span v-if="item.judgment !== 'not_evaluated'"> {{ item.unit }}</span></td><td>{{ judgments[item.judgment] }}</td></tr></tbody>
+        </table>
+      </article>
+    </div>
+  </section>
+  <slot />
+  <details v-if="allDetails.length" class="panel metric-details" @toggle="detailsOpen = $event.target.open">
+    <summary>详细指标、其他周期及原始数据（{{ allDetails.length }} 组）</summary>
+    <div v-if="detailsOpen" class="decision-metrics">
+    <article v-for="c in allDetails" :key="c.tool_call_id || c.index" class="tool-data">
+      <p v-if="c.historical" class="data-limit">前序结果 · 未确认适用于本轮条件，仅供回看，不计入上方核心指标。</p>
       <h3>{{ names[c.name] }}</h3>
       <p class="data-scope">{{ scope(c) }}</p>
       <template v-if="c.name.includes('nutrition')"
@@ -346,6 +396,8 @@ function limits(c) {
       <ul v-if="limits(c).length" class="data-limits">
         <li v-for="note in limits(c)" :key="note">{{ note }}</li>
       </ul>
+      <details class="raw-data"><summary>完整工具返回数据</summary><pre class="snippet">{{ JSON.stringify(c.result, null, 2) }}</pre></details>
     </article>
-  </section>
+    </div>
+  </details>
 </template>

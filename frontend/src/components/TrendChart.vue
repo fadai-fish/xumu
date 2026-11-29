@@ -23,7 +23,7 @@ echarts.use([
   LegendComponent,
   CanvasRenderer,
 ]);
-const props = defineProps({ rows: Array, config: Object });
+const props = defineProps({ rows: Array, config: Object, compact: Boolean });
 const chartEl = ref(),
   metric = ref(props.config.trend[0]);
 let chart, observer;
@@ -43,11 +43,12 @@ function render() {
       color: ["#267b5d", "#bf934b", "#5185af", "#9468a0"],
       tooltip: { trigger: "axis" },
       legend: { type: "scroll", bottom: 0 },
-      grid: { left: 65, right: 30, top: 30, bottom: 85 },
+      grid: props.compact ? { left: 42, right: 12, top: 16, bottom: 50 } : { left: 65, right: 30, top: 30, bottom: 85 },
       xAxis: {
         type: "category",
         name: time === "parity" ? "胎次" : "",
         data: xs,
+        axisLabel: props.compact ? { formatter: value => String(value).replace(/^\d{4}-/, ""), fontSize: 10, hideOverlap: true } : {},
       },
       yAxis: { type: "value", scale: true },
       series: ids.map((id) => ({
@@ -83,9 +84,9 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-  <section class="trend">
+  <section class="trend" :class="{ compact }">
     <div class="row">
-      <div>
+      <div v-if="!compact">
         <h3>记录趋势</h3>
         <p class="muted">
           {{ field?.label }} · 与当前表格使用同一筛选范围，每个对象单独展示

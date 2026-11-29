@@ -1,4 +1,6 @@
-# 前端运行
+# 大模型驱动的生猪养殖数字人交互式辅助决策系统 V1.0
+
+## 前端运行
 
 在项目根目录启动后端（已有演示数据库无需重新初始化）：
 
@@ -31,3 +33,11 @@ export PATH="$HOME/.cache/codex-runtimes/codex-primary-runtime/dependencies/node
 后端保留普通决策接口，并提供 `POST /api/decision/tasks/stream` 和
 `POST /api/decision/tasks/{task_id}/reply/stream`；附件使用请求模型已有的 `attachments` 字段。
 实际模型、Embedding地址和密钥继续配置在项目根目录本地 `.env`。
+
+## 数字人基础界面
+
+首页左侧“禾安”为本项目自行绘制的本地分层SVG养殖顾问，未使用第三方人物素材。
+`components/DigitalHuman.vue` 仅渲染人物与状态，使用CSS呼吸、眨眼及轻微头部姿态，支持减少动态效果设置。
+接口：`state`（idle/thinking/waiting/finished/error）、`compact`（默认false）、`statusText`（可选实际状态说明）、`mouthOpen`（0～1，默认0，超出范围自动约束）。
+当前嘴部自然闭合，文字提交沿用原有Agent与SSE；未接入录音、识别、合成或播放。
+任务页紧凑显示；历史running任务显示“状态待刷新”，有限结论明确标注分析受限。
