@@ -18,10 +18,14 @@ export function plainSpeech(markdown = "") {
   }).join("")
     .replace(/\[\d+(?:\s*[,，、]\s*\d+)*\]/g, "")
     .replace(/https?:\/\/[^\s<>\u3000-\u9fff，。；！？）]+/gi, "")
+    .replace(/(?<![A-Za-z0-9_-])NH[3₃](?![A-Za-z0-9_-])/g, "氨气")
+    .replace(/(?<![A-Za-z0-9_-])CO[2₂](?![A-Za-z0-9_-])/g, "二氧化碳")
+    .replace(/(\d)\s*(kg|g|℃)(?=$|[\s/，。；、：;,%）)头天日\u4e00-\u9fff])/g,
+      (_, number, unit) => number + ({ kg: "千克", g: "克", "℃": "摄氏度" }[unit]))
     .replace(/[ \t]+/g, " ").replace(/\n\s*\n/g, "\n").trim();
 }
 
-export function taskSpeech(task, full = false) {
+export function taskSpeech(task) {
   if (!task) return { text: "", note: "" };
   const prefix = task.limited_conclusion ? "本次分析仅取得有限结论。\n" : "";
   if (task.status === "waiting_input")
@@ -31,16 +35,7 @@ export function taskSpeech(task, full = false) {
   if (task.status !== "completed") return { text: "", note: "任务尚未完成，暂无可播报结论" };
   const text = plainSpeech(task.report || "");
   if (!text) return { text: "", note: "暂无报告可播报" };
-  // Only recognize the report's existing four named sections. Unknown structures stay intact.
-  // Always retain necessary limitations; never truncate sentences to meet a character target.
-  const blocks = text.split(/\n(?=(?:关键结论|处理建议|异常与可能原因|必要限制))/);
-  if (!full && !task.limited_conclusion && text.length > 250 && blocks.length === 4 &&
-      ["关键结论", "处理建议", "异常与可能原因", "必要限制"].every((name, i) => blocks[i].startsWith(name))) {
-    const chosen = blocks.filter((block, i) => i !== 2 || /不足|缺失|无法|不能|仅|假设|尚未|风险|不确定/.test(block));
-    const summary = chosen.join("\n");
-    if (summary.length < text.length && summary.length <= 350)
-      return { text: summary, note: "播报关键结论、建议及必要限制；完整报告仍保留" };
-  }
+  // Read all sections: keyword checks cannot reliably identify every risk or limitation.
   return { text: prefix + text, note: "播报清理格式后的完整报告，保留全部限制" };
 }
 

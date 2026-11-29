@@ -31,7 +31,7 @@ const opening = computed(() => Number.isFinite(props.mouthOpen)
 <template>
   <section class="digital-human" :class="[state, { compact }]" :data-state="state" aria-label="禾安 · 养殖决策助手">
     <div class="human-stage">
-      <svg class="human-art" viewBox="0 0 360 440" role="img" aria-label="身穿绿色工作马甲、手持记录夹的半身养殖顾问">
+      <svg class="human-art" :viewBox="compact ? '96 28 168 220' : '0 0 360 440'" role="img" aria-label="身穿绿色工作马甲、手持记录夹的半身养殖顾问">
         <ellipse class="human-shadow" cx="180" cy="423" rx="127" ry="10" fill="#bed5c6" opacity=".5" />
         <g class="human-body">
           <!-- Shirt, waistcoat and arms; head is separately controllable. -->
@@ -117,7 +117,7 @@ const opening = computed(() => Number.isFinite(props.mouthOpen)
 .human-status { display: inline-flex; justify-content: center; align-items: center; gap: 7px; color: var(--human-accent); background: #ffffffc9; border: 1px solid #dce7df; border-radius: 20px; padding: 6px 13px; font-size: 12px; margin: 0; }
 .human-status i { width: 6px; height: 6px; flex-shrink: 0; background: currentColor; border-radius: 50%; }
 .compact { display: flex; align-items: center; gap: 10px; text-align: left; min-width: 0; }
-.compact .human-stage { width: 58px; flex: 0 0 58px; margin: 0; }
+.compact .human-stage { width: 84px; flex: 0 0 84px; margin: 0; }
 .compact .human-stage::before { border-radius: 14px; inset: 0; }
 .compact .human-caption { margin: 0; min-width: 0; }
 .compact .human-caption h2 { font-size: 14px; letter-spacing: 0; margin: 0 0 6px; }

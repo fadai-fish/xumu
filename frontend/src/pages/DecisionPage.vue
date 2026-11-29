@@ -24,21 +24,26 @@ const task = ref(null),
   disconnected = ref(false),
   reply = ref("");
 const voicePhase = ref("idle");
-const autoSpeech = ref(false);
+// A tab-scoped preference; remounting for a new decision must not reset it.
+function savedAutoSpeech() {
+  try { return sessionStorage.getItem("xumu.autoSpeech") === "true"; }
+  catch { return false; }
+}
+const autoSpeech = ref(savedAutoSpeech());
 const { phase: speechPhase, mouthOpen, message: speechMessage, needsPlay,
   stop: stopSpeech, speak, resume: resumeSpeech, unlock } = useSpeechPlayback();
 const spoken = computed(() => taskSpeech(task.value));
-const fullSpoken = computed(() => taskSpeech(task.value, true));
 const speechPending = computed(() => ["synthesizing", "speaking"].includes(speechPhase.value));
 function setAutoSpeech(value) {
   autoSpeech.value = value;
+  try { sessionStorage.setItem("xumu.autoSpeech", String(value)); } catch { /* Storage may be disabled. */ }
   if (value) unlock();
   else stopSpeech();
 }
-function playSpeech(full = false) {
+function playSpeech() {
   if (!props.active || busy.value || fetching.value || voiceBusy.value) return;
-  if (needsPlay.value && !full) { resumeSpeech(); return; }
-  const text = (full ? fullSpoken : spoken).value.text;
+  if (needsPlay.value) { resumeSpeech(); return; }
+  const text = spoken.value.text;
   if (text) speak(text);
 }
 watch(() => props.active, active => { if (!active) stopSpeech(); });
@@ -95,10 +100,8 @@ const statusText = computed(() =>
 );
 // A display mapping only; no independent digital-human task lifecycle.
 const human = computed(() => {
-  if (speechPhase.value === "speaking") return { state: "speaking", text: "正在语音播报" };
-  if (speechPhase.value === "synthesizing") return { state: "synthesizing", text: "正在准备语音" };
-  if (disconnected.value) return { state: "error", text: "连接异常，请刷新任务查看结果" };
-  if (error.value) return { state: "error", text: "请求异常，请查看页面提示" };
+  if (speechPhase.value === "speaking") return { state: "speaking", text: task.value?.limited_conclusion ? "正在播报有限结论 · 分析受限" : "正在语音播报" };
+  if (speechPhase.value === "synthesizing") return { state: "synthesizing", text: task.value?.limited_conclusion ? "正在准备语音 · 分析受限" : "正在准备语音" };
   if (busy.value) return { state: "thinking", text: "正在分析养殖问题" };
   if (voicePhase.value === "listening") return { state: "listening", text: "正在聆听" };
   if (voicePhase.value === "recognizing") return { state: "recognizing", text: "正在识别语音" };
@@ -106,6 +109,8 @@ const human = computed(() => {
   if (voicePhase.value === "stopping") return { state: "idle", text: "正在准备录音文件" };
   if (voicePhase.value === "ready") return { state: "idle", text: "请确认识别结果" };
   if (voicePhase.value === "error") return { state: "error", text: "语音输入未完成，可重试或输入文字" };
+  if (disconnected.value) return { state: "error", text: "连接异常，请刷新任务查看结果" };
+  if (error.value) return { state: "error", text: "请求异常，请查看页面提示" };
   if (task.value?.status === "failed") return { state: "error", text: "任务执行异常，请查看错误详情" };
   if (task.value?.limited_conclusion) return { state: "idle", text: "分析受限，仅取得有限结论" };
   if (task.value?.status === "waiting_input") return { state: "waiting", text: "需要您补充信息" };
@@ -169,9 +174,13 @@ watch(
   (id) => loadTask(id),
   { immediate: true },
 );
-onMounted(loadObjects);
+function offline() {
+  if (busy.value && controller) controller.abort(new Error("网络已断开，决策连接中断。"));
+}
+onMounted(() => { loadObjects(); window.addEventListener("offline", offline); });
 onBeforeUnmount(() => {
   viewRequest++;
+  window.removeEventListener("offline", offline);
   controller?.abort();
 });
 function chooseScene(s, index) {
@@ -470,7 +479,6 @@ const conversation = computed(() => {
       <div class="speech-controls" :data-phase="speechPhase">
         <el-switch aria-label="自动播报新回复" :model-value="autoSpeech" :disabled="busy || voiceBusy" @change="setAutoSpeech" active-text="自动播报新回复" />
         <el-button :disabled="!spoken.text || busy || fetching || voiceBusy || speechPending" @click="playSpeech()">{{ needsPlay ? '点击播放语音' : '播放 / 重新播报' }}</el-button>
-        <el-button v-if="spoken.text !== fullSpoken.text" :disabled="busy || fetching || voiceBusy || speechPending" @click="playSpeech(true)">播报完整报告</el-button>
         <el-button v-if="speechPending || needsPlay" @click="stopSpeech()">停止播报</el-button>
         <span class="speech-message" :class="{ 'voice-error': speechPhase === 'error' }" role="status">{{ speechMessage || spoken.note }}</span>
       </div>
