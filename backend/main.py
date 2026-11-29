@@ -27,7 +27,7 @@ def create_app(path=None):
     app = FastAPI(
         title="大模型驱动的生猪养殖数字人交互式辅助决策系统 V1.0",
         version="1.0",
-        description="养殖数据、畜牧知识、专业标准及智能决策任务管理，支持前端数字人文字交互与实际任务状态展示。预置养殖数据为模拟数据，业务截止日2026-08-15。",
+        description="养殖数据、畜牧知识、专业标准及智能决策任务管理，支持数字人文字与语音交互及实际任务状态展示。预置养殖数据为模拟数据，业务截止日2026-08-15。",
         lifespan=lifespan,
     )
 
@@ -47,6 +47,16 @@ def create_app(path=None):
             return await speech.transcribe(data, file.filename, file.content_type)
         finally:
             await file.close()
+
+    @app.get("/api/speech/tts/config", tags=["语音播报"])
+    def speech_tts_config():
+        return speech.tts_capabilities()
+
+    @app.post("/api/speech/synthesize", tags=["语音播报"], response_class=Response,
+              responses={200: {"content": {"audio/mpeg": {}}}})
+    async def speech_synthesize(payload: dict = Body(...)):
+        audio = await speech.synthesize(payload.get("text"))
+        return Response(audio, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
 
     @app.exception_handler(CsvImportError)
     async def csv_error(request, exc):

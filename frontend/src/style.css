@@ -1108,3 +1108,10 @@ button:disabled {
 .voice-timer { color: #1d7756; font-variant-numeric: tabular-nums; font-size: 12px; }
 .voice-message { margin: 7px 0 0; font-size: 12px; color: #547860; }
 .voice-error { color: #a54b3c; }
+
+.speech-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 0 0 12px; padding: 9px 12px; background: #f1f6f0; border: 1px solid #dce8dd; border-radius: 10px; }
+.speech-controls .el-button + .el-button { margin-left: 0; }
+.speech-message { font-size: 12px; color: #5b7663; }
+.speech-message.voice-error { color: #a54b3c; }
+.home-speech-controls { margin-top: 14px; justify-content: center; background: transparent; border: 0; padding: 0; }
+.home-speech-controls p { width: 100%; margin: 0; }

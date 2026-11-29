@@ -3,7 +3,7 @@ import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
 import { api, transcribeAudio } from "../api";
 
 const props = defineProps({ disabled: Boolean, active: { type: Boolean, default: true } });
-const emit = defineEmits(["transcript", "state-change"]);
+const emit = defineEmits(["transcript", "state-change", "before-start"]);
 const phase = ref("idle"), seconds = ref(0), message = ref("");
 const pending = computed(() => ["preparing", "listening", "stopping", "recognizing"].includes(phase.value));
 let generation = 0, stream, recorder, controller, timer, deadline, audioContext;
@@ -82,6 +82,7 @@ function stop() {
 }
 async function start() {
   if (pending.value || props.disabled || !props.active) return;
+  emit("before-start"); // Stop TTS before even requesting microphone access.
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
     fail("当前浏览器不支持录音。请使用Chrome或Edge，通过localhost或HTTPS访问；仍可直接输入文字。");
     return;

@@ -7,7 +7,7 @@ const props = defineProps({
   state: {
     type: String,
     default: "idle",
-    validator: (value) => ["idle", "thinking", "waiting", "finished", "error", "listening", "recognizing"].includes(value),
+    validator: (value) => ["idle", "thinking", "waiting", "finished", "error", "listening", "recognizing", "synthesizing", "speaking"].includes(value),
   },
   compact: Boolean,
   statusText: { type: String, default: "" },
@@ -15,6 +15,8 @@ const props = defineProps({
 });
 const labels = {
   idle: "等待您的提问",
+  synthesizing: "正在准备语音",
+  speaking: "正在语音播报",
   listening: "正在聆听",
   recognizing: "正在识别语音",
   thinking: "正在分析养殖问题",
@@ -76,7 +78,7 @@ const opening = computed(() => Number.isFinite(props.mouthOpen)
             <path d="M180 123 L175 143 Q180 147 187 142" fill="none" stroke="#cc997e" stroke-width="2" stroke-linecap="round" />
             <ellipse cx="143" cy="143" rx="9" ry="4" fill="#df9f8e" opacity=".28" />
             <ellipse cx="218" cy="143" rx="9" ry="4" fill="#df9f8e" opacity=".28" />
-            <!-- No speech animation: opening is driven only by the explicit mouthOpen prop. -->
+            <!-- Mouth opening is supplied from actual playback energy, never a loop animation. -->
             <g class="human-mouth">
               <path v-if="opening <= 0.02" d="M167 160 Q180 168 194 159" fill="none" stroke="#a36859" stroke-width="2.5" stroke-linecap="round" />
               <ellipse v-else cx="181" cy="162" :rx="12 - opening * 2" :ry="1 + opening * 8" fill="#774e44" stroke="#a36859" stroke-width="1.5" />
@@ -104,7 +106,7 @@ const opening = computed(() => Number.isFinite(props.mouthOpen)
 .human-eyes { transform-box: fill-box; transform-origin: center; animation: human-blink 6.7s ease-in-out infinite; }
 .thinking .human-head { transform: rotate(-2deg); }
 .waiting .human-head { transform: rotate(1.5deg); }
-.thinking, .recognizing { --human-accent: #517e94; }
+.thinking, .recognizing, .synthesizing { --human-accent: #517e94; }
 .listening { --human-accent: #247d66; }
 .listening .human-head { transform: rotate(1.5deg); }
 .waiting { --human-accent: #a17a32; }

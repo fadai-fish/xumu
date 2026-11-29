@@ -141,3 +141,24 @@ export function transcribeAudio(blob, extension, signal) {
   body.append("file", blob, `recording.${extension}`);
   return api("/speech/transcribe", { method: "POST", body, signal });
 }
+
+
+// TTS returns MP3, while failure responses remain ordinary JSON errors.
+export async function synthesizeSpeech(text, signal) {
+  let response;
+  try {
+    response = await fetch("/api/speech/synthesize", {
+      method: "POST", signal,
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }),
+    });
+  } catch (error) {
+    if (error.name === "AbortError") throw error;
+    throw new Error("无法连接语音播报服务，文字结果仍可查看。");
+  }
+  if (!response.ok) throw new Error(errorText(await response.json().catch(() => ({ message: "语音合成失败，请稍后重试。" }))));
+  if (!response.headers.get("content-type")?.includes("audio/mpeg"))
+    throw new Error("语音服务未返回有效MP3音频。");
+  const blob = await response.blob();
+  if (!blob.size || blob.size > 10 * 1024 * 1024) throw new Error("语音音频为空或超过大小限制。");
+  return blob;
+}

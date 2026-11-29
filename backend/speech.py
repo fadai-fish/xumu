@@ -1,4 +1,4 @@
-"""Local SenseVoiceSmall or OpenAI-compatible ASR; never executes decision tasks."""
+"""ASR and Edge-TTS speech services; never execute or modify decision tasks."""
 
 import asyncio
 import io
@@ -192,3 +192,80 @@ async def transcribe(data, filename, content_type):
     if not isinstance(text, str) or not text.strip():
         raise SpeechError("未识别到有效文字，请靠近麦克风重新录音，或使用文字输入。", 422)
     return {"text": text.strip()}
+
+
+TTS_MAX_CHARS = 1000
+TTS_MAX_BYTES = 10 * 1024 * 1024
+
+
+def tts_config():
+    local = dotenv_values(PROJECT_ROOT / ".env")
+
+    def value(name, default):
+        return str(os.environ.get(name, local.get(name, default)) or default).strip()
+
+    enabled = value("TTS_ENABLED", "true").lower()
+    if enabled not in ("true", "false"):
+        raise SpeechError("TTS启用配置无效，请设置为true或false。", 503)
+    settings = {"enabled": enabled == "true", "voice": value("TTS_VOICE", "zh-CN-YunxiNeural"),
+                "rate": value("TTS_RATE", "+0%"), "volume": value("TTS_VOLUME", "+0%"),
+                "pitch": value("TTS_PITCH", "+0Hz")}
+    if not re.fullmatch(r"[a-z]{2}-[A-Z]{2}-[A-Za-z]+Neural", settings["voice"]):
+        raise SpeechError("TTS音色配置无效，请使用有效的Edge中文音色名称。", 503)
+    for name, unit, low, high in (("rate", "%", -90, 100), ("volume", "%", -100, 100), ("pitch", "Hz", -100, 100)):
+        if not re.fullmatch(r"[+-]\d+" + unit, settings[name]) or not low <= int(settings[name][:-len(unit)]) <= high:
+            raise SpeechError("TTS语速、音量或音调配置无效，请检查后端配置。", 503)
+    try:
+        timeout = float(value("TTS_TIMEOUT", "30"))
+        if not math.isfinite(timeout) or not 1 <= timeout <= 120:
+            raise ValueError
+    except ValueError:
+        raise SpeechError("TTS请求超时配置须为1至120秒。", 503) from None
+    return settings | {"timeout": timeout}
+
+
+def tts_capabilities():
+    return {"enabled": tts_config()["enabled"], "max_chars": TTS_MAX_CHARS, "max_bytes": TTS_MAX_BYTES}
+
+
+async def synthesize(text):
+    if not isinstance(text, str) or not text.strip():
+        raise SpeechError("播报文本不能为空。", 422)
+    if len(text) > TTS_MAX_CHARS:
+        raise SpeechError("单次播报文本不能超过1000个字符。", 422)
+    settings = tts_config()
+    if not settings["enabled"]:
+        raise SpeechError("语音播报未启用，文字报告和语音输入仍可使用。", 503)
+    try:
+        import edge_tts
+        import aiohttp
+    except ImportError:
+        raise SpeechError("语音播报依赖未安装，请安装backend/requirements.txt。", 503) from None
+
+    async def collect():
+        audio = bytearray()
+        communicator = edge_tts.Communicate(text.strip(), voice=settings["voice"],
+                                           rate=settings["rate"], volume=settings["volume"], pitch=settings["pitch"])
+        async for chunk in communicator.stream():
+            if chunk["type"] == "audio":
+                audio.extend(chunk["data"])
+                if len(audio) > TTS_MAX_BYTES:
+                    raise SpeechError("合成音频超过10MB，请缩短播报内容。", 413)
+        if not audio:
+            raise SpeechError("语音服务未返回音频，请稍后重试；文字结果仍可查看。")
+        return bytes(audio)
+
+    try:
+        return await asyncio.wait_for(collect(), timeout=settings["timeout"])
+    except SpeechError:
+        raise
+    except TimeoutError:
+        raise SpeechError("语音合成超时，请稍后重试；文字结果仍可查看。", 504) from None
+    except edge_tts.exceptions.NoAudioReceived:
+        raise SpeechError("未取得语音音频，请检查音色是否可用或稍后重试。") from None
+    except aiohttp.ClientError:
+        raise SpeechError("无法连接Edge语音服务或服务拒绝请求，请检查网络或稍后重试。") from None
+    except (ValueError, TypeError):
+        raise SpeechError("语音合成参数无效，请检查后端音色和语速配置。", 503) from None
+    except Exception:
+        raise SpeechError("语音服务暂时不可用，可继续查看文字报告及使用语音输入。") from None

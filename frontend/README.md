@@ -38,8 +38,8 @@ export PATH="$HOME/.cache/codex-runtimes/codex-primary-runtime/dependencies/node
 
 首页左侧“禾安”为本项目自行绘制的本地分层SVG养殖顾问，未使用第三方人物素材。
 `components/DigitalHuman.vue` 仅渲染人物与状态，使用CSS呼吸、眨眼及轻微头部姿态，支持减少动态效果设置。
-接口：`state`（idle/thinking/waiting/finished/error/listening/recognizing）、`compact`（默认false）、`statusText`（可选实际状态说明）、`mouthOpen`（0～1，默认0，超出范围自动约束）。
-当前嘴部自然闭合，文字提交沿用原有Agent与SSE；语音录音与识别见下节，未接入合成或播放。
+接口：`state`（idle/thinking/waiting/finished/error/listening/recognizing/synthesizing/speaking）、`compact`（默认false）、`statusText`（可选实际状态说明）、`mouthOpen`（0～1，默认0，超出范围自动约束）。
+嘴部只由真实播放音频驱动，录音、识别及合成过程中保持闭合。文字提交沿用原有Agent与SSE；语音录音、识别及播报见下节。
 任务页紧凑显示；历史running任务显示“状态待刷新”，有限结论明确标注分析受限。
 
 ## ASR语音输入（SenseVoiceSmall）
@@ -67,3 +67,26 @@ ASR_TIMEOUT=60
 接口：`GET /api/speech/config`只返回可用状态、格式和限制；`POST /api/speech/transcribe`接收multipart字段`file`，仅返回`{"text":"实际转录文字"}`。音频在请求结束后释放，不作为业务资源保存，不访问知识库或创建决策任务。
 
 可选OpenAI兼容服务：设置`ASR_BACKEND=openai`并独立填写`ASR_BASE_URL`（含`/v1`的基础地址）、`ASR_API_KEY`、`ASR_MODEL`；实际请求为`audio/transcriptions`。`ASR_FORMATS`按服务文档填写`webm,wav,ogg,mp4,mp3`的子集。原生录音格式受服务支持时直接上传，否则服务支持WAV时在浏览器转换。未配置服务或模型时明确报错，不默认使用聊天模型。两种方式只在语音模块内以简单条件分支选择，不改变Agent。
+
+
+## TTS语音播报（Edge-TTS）
+
+安装/更新后端依赖并重启后端：`.venv/bin/python -m pip install -r backend/requirements.txt`。
+使用`edge-tts==7.4.1`和中文普通话男声`zh-CN-YunxiNeural`（禾安）。无需API Key；默认配置如下，可在本地`.env`调整：
+
+```dotenv
+TTS_ENABLED=true
+TTS_VOICE=zh-CN-YunxiNeural
+TTS_RATE=+0%
+TTS_VOLUME=+0%
+TTS_PITCH=+0Hz
+TTS_TIMEOUT=30
+```
+
+Edge-TTS调用微软Edge在线语音服务，并非微软正式开放的开发者API；需要网络，上游接口可能变化。合成失败会提示，文字报告、Agent任务及ASR仍可继续使用。将`TTS_ENABLED=false`可关闭后端合成。
+`GET /api/speech/tts/config`提供公开启用状态与限制；`POST /api/speech/synthesize`接收`{"text":"实际播报文字"}`，返回`audio/mpeg`。单请求最多1000字符、10MB音频，默认总超时30秒；音频仅在内存中处理，不保存到数据库或长期文件。
+
+自动播报默认关闭，仅对开启后本会话执行产生的真实追问/完成事件生效。历史任务只可手动播放，不重跑Agent。任务页提供播放/重新播报及停止按钮；若摘要不同于完整报告，可手动播报完整报告。Markdown经解析清理格式、引用编号和URL，保留数值、单位、业务编号。仅识别已知报告段落后提取结论、建议与必要限制；结构不明确则读完整报告。有限结论始终加提示并保留全部报告，不额外调用LLM，不截断句子；长内容按句子分段请求。
+
+浏览器用真实MP3和Web Audio AnalyserNode计算RMS能量驱动`mouthOpen`，这是振幅驱动，不是音素级唇形同步。实际播放才进入speaking；静音、停止、播放结束或异常时闭嘴。若浏览器拦截自动播放，保留已合成音频并提示“点击播放语音”。
+开始录音前立即停止/取消TTS，录音及识别中禁止播报。提交新问题或补充、切换历史或页面、新建任务、页面隐藏/离开及组件销毁都会取消旧请求、释放音频和Blob URL并闭嘴；TTS不会锁住导航。验证音频输出和麦克风时请使用Chrome/Edge并允许相应权限。

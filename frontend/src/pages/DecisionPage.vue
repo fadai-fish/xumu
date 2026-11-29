@@ -6,6 +6,8 @@ import DecisionCharts from "../components/DecisionCharts.vue";
 import ExecutionPanel from "../components/ExecutionPanel.vue";
 import DigitalHuman from "../components/DigitalHuman.vue";
 import VoiceInput from "../components/VoiceInput.vue";
+import { taskSpeech } from "../components/speechText";
+import { useSpeechPlayback } from "../composables/useSpeechPlayback";
 const props = defineProps({ selectedTask: Object, active: { type: Boolean, default: true } });
 const emit = defineEmits(["busy", "task-updated"]);
 const question = ref(""),
@@ -22,6 +24,24 @@ const task = ref(null),
   disconnected = ref(false),
   reply = ref("");
 const voicePhase = ref("idle");
+const autoSpeech = ref(false);
+const { phase: speechPhase, mouthOpen, message: speechMessage, needsPlay,
+  stop: stopSpeech, speak, resume: resumeSpeech, unlock } = useSpeechPlayback();
+const spoken = computed(() => taskSpeech(task.value));
+const fullSpoken = computed(() => taskSpeech(task.value, true));
+const speechPending = computed(() => ["synthesizing", "speaking"].includes(speechPhase.value));
+function setAutoSpeech(value) {
+  autoSpeech.value = value;
+  if (value) unlock();
+  else stopSpeech();
+}
+function playSpeech(full = false) {
+  if (!props.active || busy.value || fetching.value || voiceBusy.value) return;
+  if (needsPlay.value && !full) { resumeSpeech(); return; }
+  const text = (full ? fullSpoken : spoken).value.text;
+  if (text) speak(text);
+}
+watch(() => props.active, active => { if (!active) stopSpeech(); });
 const voiceBusy = computed(() => ["preparing", "listening", "stopping", "recognizing"].includes(voicePhase.value));
 watch(() => busy.value || fetching.value || voiceBusy.value, value => emit("busy", value), { flush: "sync" });
 function appendTranscript(text, isReply = false) {
@@ -75,6 +95,8 @@ const statusText = computed(() =>
 );
 // A display mapping only; no independent digital-human task lifecycle.
 const human = computed(() => {
+  if (speechPhase.value === "speaking") return { state: "speaking", text: "正在语音播报" };
+  if (speechPhase.value === "synthesizing") return { state: "synthesizing", text: "正在准备语音" };
   if (disconnected.value) return { state: "error", text: "连接异常，请刷新任务查看结果" };
   if (error.value) return { state: "error", text: "请求异常，请查看页面提示" };
   if (busy.value) return { state: "thinking", text: "正在分析养殖问题" };
@@ -116,6 +138,7 @@ async function loadObjects() {
 }
 async function loadTask(id, force = false) {
   if (!id || busy.value || voiceBusy.value || (!force && task.value?.id === id)) return;
+  stopSpeech();
   voicePhase.value = "idle";
   const request = ++viewRequest;
   fetching.value = true;
@@ -182,6 +205,8 @@ async function readFiles() {
 }
 async function submit(isReply = false) {
   if (busy.value || fetching.value || voiceBusy.value) return;
+  stopSpeech();
+  if (autoSpeech.value) unlock();
   voicePhase.value = "idle";
   const text = (isReply ? reply.value : question.value).trim();
   if (!text) {
@@ -191,7 +216,7 @@ async function submit(isReply = false) {
   setBusy(true);
   error.value = "";
   disconnected.value = false;
-  let started = false;
+  let started = false, terminal = null;
   try {
     const files = await readFiles();
     const payload = isReply
@@ -235,6 +260,7 @@ async function submit(isReply = false) {
           task.value.loaded_skills = data.loaded_skills;
         } else if (["completed", "waiting_input", "failed"].includes(event)) {
           if (data.id) {
+            if (!terminal) terminal = data;
             task.value = data;
             emit("task-updated", data);
           } else {
@@ -253,6 +279,12 @@ async function submit(isReply = false) {
   } finally {
     controller = null;
     setBusy(false);
+    // Only a terminal event from this actual submission can autoplay. History never enters here.
+    if (terminal && !disconnected.value && !error.value && autoSpeech.value && props.active && !document.hidden &&
+        ["waiting_input", "completed"].includes(terminal.status)) {
+      const text = taskSpeech(terminal).text;
+      if (text) speak(text, true);
+    }
   }
 }
 const conversation = computed(() => {
@@ -311,7 +343,11 @@ const conversation = computed(() => {
     <template v-if="!task">
       <div class="human-home-layout">
         <aside class="human-welcome">
-          <DigitalHuman :state="human.state" :status-text="human.text" />
+          <DigitalHuman :state="human.state" :status-text="human.text" :mouth-open="mouthOpen" />
+          <div class="speech-controls home-speech-controls">
+            <el-switch aria-label="自动播报新回复" :model-value="autoSpeech" :disabled="busy || voiceBusy" @change="setAutoSpeech" active-text="自动播报新回复" />
+            <p class="muted small">开启后播报新的追问与结论</p>
+          </div>
           <p class="human-greeting">您好，我是您的养殖决策助手。<br />您可以向我咨询营养、环控、育种和生产方面的问题。</p>
         </aside>
         <div class="human-home-content">
@@ -333,7 +369,7 @@ const conversation = computed(() => {
         </button>
       </div>
       <section class="composer">
-        <VoiceInput :disabled="busy || fetching" :active="active" @state-change="voicePhase = $event" @transcript="appendTranscript($event)" />
+        <VoiceInput :disabled="busy || fetching" :active="active" @before-start="stopSpeech()" @state-change="voicePhase = $event" @transcript="appendTranscript($event)" />
         <el-input
           v-model="question"
           :disabled="busy || voiceBusy"
@@ -405,7 +441,7 @@ const conversation = computed(() => {
     </template>
     <template v-else>
       <div class="task-heading">
-        <DigitalHuman compact :state="human.state" :status-text="human.text" />
+        <DigitalHuman compact :state="human.state" :status-text="human.text" :mouth-open="mouthOpen" />
         <div class="task-title">
           <span class="eyebrow">INTELLIGENT DECISION</span>
           <h1>智能决策</h1>
@@ -430,6 +466,13 @@ const conversation = computed(() => {
         ><el-button v-if="!busy" :disabled="voiceBusy" @click="loadTask(task.id, true)"
           >刷新任务</el-button
         >
+      </div>
+      <div class="speech-controls" :data-phase="speechPhase">
+        <el-switch aria-label="自动播报新回复" :model-value="autoSpeech" :disabled="busy || voiceBusy" @change="setAutoSpeech" active-text="自动播报新回复" />
+        <el-button :disabled="!spoken.text || busy || fetching || voiceBusy || speechPending" @click="playSpeech()">{{ needsPlay ? '点击播放语音' : '播放 / 重新播报' }}</el-button>
+        <el-button v-if="spoken.text !== fullSpoken.text" :disabled="busy || fetching || voiceBusy || speechPending" @click="playSpeech(true)">播报完整报告</el-button>
+        <el-button v-if="speechPending || needsPlay" @click="stopSpeech()">停止播报</el-button>
+        <span class="speech-message" :class="{ 'voice-error': speechPhase === 'error' }" role="status">{{ speechMessage || spoken.note }}</span>
       </div>
       <el-alert
         v-if="task.limited_conclusion"
@@ -489,7 +532,7 @@ const conversation = computed(() => {
           >
             <h3>补充后继续原任务</h3>
             <p>{{ task.pending_question?.question }}</p>
-            <VoiceInput :key="task.id" :disabled="busy || fetching" :active="active" @state-change="voicePhase = $event" @transcript="appendTranscript($event, true)" />
+            <VoiceInput :key="task.id" :disabled="busy || fetching" :active="active" @before-start="stopSpeech()" @state-change="voicePhase = $event" @transcript="appendTranscript($event, true)" />
             <el-input
               v-model="reply"
               type="textarea"
