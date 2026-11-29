@@ -7,7 +7,7 @@ const props = defineProps({
   state: {
     type: String,
     default: "idle",
-    validator: (value) => ["idle", "thinking", "waiting", "finished", "error"].includes(value),
+    validator: (value) => ["idle", "thinking", "waiting", "finished", "error", "listening", "recognizing"].includes(value),
   },
   compact: Boolean,
   statusText: { type: String, default: "" },
@@ -15,6 +15,8 @@ const props = defineProps({
 });
 const labels = {
   idle: "等待您的提问",
+  listening: "正在聆听",
+  recognizing: "正在识别语音",
   thinking: "正在分析养殖问题",
   waiting: "需要您补充信息",
   finished: "分析已完成",
@@ -102,7 +104,9 @@ const opening = computed(() => Number.isFinite(props.mouthOpen)
 .human-eyes { transform-box: fill-box; transform-origin: center; animation: human-blink 6.7s ease-in-out infinite; }
 .thinking .human-head { transform: rotate(-2deg); }
 .waiting .human-head { transform: rotate(1.5deg); }
-.thinking { --human-accent: #517e94; }
+.thinking, .recognizing { --human-accent: #517e94; }
+.listening { --human-accent: #247d66; }
+.listening .human-head { transform: rotate(1.5deg); }
 .waiting { --human-accent: #a17a32; }
 .error { --human-accent: #ad5d51; }
 .human-caption { margin-top: 12px; }

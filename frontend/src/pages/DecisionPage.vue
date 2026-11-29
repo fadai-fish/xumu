@@ -5,7 +5,8 @@ import DecisionReport from "../components/DecisionReport.vue";
 import DecisionCharts from "../components/DecisionCharts.vue";
 import ExecutionPanel from "../components/ExecutionPanel.vue";
 import DigitalHuman from "../components/DigitalHuman.vue";
-const props = defineProps({ selectedTask: Object });
+import VoiceInput from "../components/VoiceInput.vue";
+const props = defineProps({ selectedTask: Object, active: { type: Boolean, default: true } });
 const emit = defineEmits(["busy", "task-updated"]);
 const question = ref(""),
   objects = ref([]),
@@ -20,6 +21,14 @@ const task = ref(null),
   error = ref(""),
   disconnected = ref(false),
   reply = ref("");
+const voicePhase = ref("idle");
+const voiceBusy = computed(() => ["preparing", "listening", "stopping", "recognizing"].includes(voicePhase.value));
+watch(() => busy.value || fetching.value || voiceBusy.value, value => emit("busy", value), { flush: "sync" });
+function appendTranscript(text, isReply = false) {
+  if (!props.active || busy.value) return;
+  const input = isReply ? reply : question;
+  input.value = input.value ? `${input.value}\n${text}` : text;
+}
 let controller,
   viewRequest = 0;
 const scenes = [
@@ -69,6 +78,12 @@ const human = computed(() => {
   if (disconnected.value) return { state: "error", text: "连接异常，请刷新任务查看结果" };
   if (error.value) return { state: "error", text: "请求异常，请查看页面提示" };
   if (busy.value) return { state: "thinking", text: "正在分析养殖问题" };
+  if (voicePhase.value === "listening") return { state: "listening", text: "正在聆听" };
+  if (voicePhase.value === "recognizing") return { state: "recognizing", text: "正在识别语音" };
+  if (voicePhase.value === "preparing") return { state: "idle", text: "请允许使用麦克风" };
+  if (voicePhase.value === "stopping") return { state: "idle", text: "正在准备录音文件" };
+  if (voicePhase.value === "ready") return { state: "idle", text: "请确认识别结果" };
+  if (voicePhase.value === "error") return { state: "error", text: "语音输入未完成，可重试或输入文字" };
   if (task.value?.status === "failed") return { state: "error", text: "任务执行异常，请查看错误详情" };
   if (task.value?.limited_conclusion) return { state: "idle", text: "分析受限，仅取得有限结论" };
   if (task.value?.status === "waiting_input") return { state: "waiting", text: "需要您补充信息" };
@@ -78,7 +93,6 @@ const human = computed(() => {
 });
 function setBusy(value) {
   busy.value = value;
-  emit("busy", value || fetching.value);
 }
 async function loadObjects() {
   loading.value = true;
@@ -101,10 +115,11 @@ async function loadObjects() {
   }
 }
 async function loadTask(id, force = false) {
-  if (!id || busy.value || (!force && task.value?.id === id)) return;
+  if (!id || busy.value || voiceBusy.value || (!force && task.value?.id === id)) return;
+  voicePhase.value = "idle";
   const request = ++viewRequest;
   fetching.value = true;
-  emit("busy", true);
+
   error.value = "";
   disconnected.value = false;
   try {
@@ -122,7 +137,7 @@ async function loadTask(id, force = false) {
   } finally {
     if (request === viewRequest) {
       fetching.value = false;
-      emit("busy", false);
+
     }
   }
 }
@@ -166,7 +181,8 @@ async function readFiles() {
   );
 }
 async function submit(isReply = false) {
-  if (busy.value || fetching.value) return;
+  if (busy.value || fetching.value || voiceBusy.value) return;
+  voicePhase.value = "idle";
   const text = (isReply ? reply.value : question.value).trim();
   if (!text) {
     error.value = "请填写问题或补充说明。";
@@ -305,7 +321,7 @@ const conversation = computed(() => {
           v-for="(s, i) in scenes"
           :key="s.title"
           class="scene-card"
-          :disabled="busy"
+          :disabled="busy || voiceBusy"
           @click="chooseScene(s, i)"
         >
           <span class="scene-icon">{{ s.icon }}</span>
@@ -317,9 +333,10 @@ const conversation = computed(() => {
         </button>
       </div>
       <section class="composer">
+        <VoiceInput :disabled="busy || fetching" :active="active" @state-change="voicePhase = $event" @transcript="appendTranscript($event)" />
         <el-input
           v-model="question"
-          :disabled="busy"
+          :disabled="busy || voiceBusy"
           type="textarea"
           :rows="4"
           resize="vertical"
@@ -329,7 +346,7 @@ const conversation = computed(() => {
         <div class="composer-controls">
           <el-select
             v-model="objects"
-            :disabled="busy"
+            :disabled="busy || voiceBusy"
             multiple
             collapse-tags
             :max-collapse-tags="2"
@@ -352,21 +369,21 @@ const conversation = computed(() => {
               type="file"
               multiple
               class="hidden"
-              :disabled="busy"
+              :disabled="busy || voiceBusy"
               accept=".csv,.txt"
               aria-label="临时数据附件"
               @change="chooseFiles" /></label
           ><el-button
             type="primary"
             :loading="busy"
-            :disabled="!question.trim()"
+            :disabled="!question.trim() || voiceBusy"
             @click="submit(false)"
             >{{ busy ? "正在创建任务…" : "发送问题" }}</el-button
           >
         </div>
         <div v-for="(file, i) in attachments" :key="i" class="attachment">
           {{ file.name
-          }}<el-button link :disabled="busy" @click="attachments.splice(i, 1)"
+          }}<el-button link :disabled="busy || voiceBusy" @click="attachments.splice(i, 1)"
             >移除</el-button
           >
         </div>
@@ -410,7 +427,7 @@ const conversation = computed(() => {
           size="large"
           data-testid="task-status"
           >{{ statusText }}</el-tag
-        ><el-button v-if="!busy" @click="loadTask(task.id, true)"
+        ><el-button v-if="!busy" :disabled="voiceBusy" @click="loadTask(task.id, true)"
           >刷新任务</el-button
         >
       </div>
@@ -472,6 +489,7 @@ const conversation = computed(() => {
           >
             <h3>补充后继续原任务</h3>
             <p>{{ task.pending_question?.question }}</p>
+            <VoiceInput :key="task.id" :disabled="busy || fetching" :active="active" @state-change="voicePhase = $event" @transcript="appendTranscript($event, true)" />
             <el-input
               v-model="reply"
               type="textarea"
@@ -490,7 +508,7 @@ const conversation = computed(() => {
                   @change="chooseFiles" /></label
               ><el-button
                 type="primary"
-                :disabled="!reply.trim()"
+                :disabled="!reply.trim() || voiceBusy"
                 @click="submit(true)"
                 >提交补充并继续</el-button
               >

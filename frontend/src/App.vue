@@ -109,6 +109,7 @@ onMounted(loadHistory);
       v-show="page === 'decision'"
       :key="draft"
       :selected-task="selectedTask"
+      :active="page === 'decision'"
       @busy="decisionBusy = $event"
       @task-updated="taskUpdated"
     /><FarmDataPage v-if="page === 'farm'" /><KnowledgePage

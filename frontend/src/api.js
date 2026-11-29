@@ -23,11 +23,12 @@ function errorText(data) {
   return data.detail || data.message || "请求失败，请稍后重试";
 }
 
-export async function api(path, { method = "GET", body, params } = {}) {
+export async function api(path, { method = "GET", body, params, signal } = {}) {
   let response;
   try {
     response = await fetch(`/api${path}${queryString(params)}`, {
       method,
+      signal,
       headers:
         body && !(body instanceof FormData)
           ? { "Content-Type": "application/json" }
@@ -39,7 +40,8 @@ export async function api(path, { method = "GET", body, params } = {}) {
             ? undefined
             : JSON.stringify(body),
     });
-  } catch {
+  } catch (error) {
+    if (error.name === "AbortError") throw error;
     throw new Error("无法连接后端，请确认 FastAPI 服务已启动。");
   }
   if (response.status === 204) return null;
@@ -131,4 +133,11 @@ export async function streamDecision(path, body, onEvent, signal) {
     await reader.cancel().catch(() => {});
     reader.releaseLock();
   }
+}
+
+// ASR only returns text; creating or resuming an Agent task remains an explicit user action.
+export function transcribeAudio(blob, extension, signal) {
+  const body = new FormData();
+  body.append("file", blob, `recording.${extension}`);
+  return api("/speech/transcribe", { method: "POST", body, signal });
 }

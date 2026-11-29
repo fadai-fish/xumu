@@ -11,7 +11,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import ValidationError
 
-from . import db, knowledge, standards, tasks
+from . import db, knowledge, standards, tasks, speech
 from .init_data import CsvImportError, csv_template, import_csv
 from .schemas import Domain, KnowledgeSearch, ReferenceStandard, StandardQuery, DecisionCreate, DecisionReply
 
@@ -30,6 +30,23 @@ def create_app(path=None):
         description="养殖数据、畜牧知识、专业标准及智能决策任务管理，支持前端数字人文字交互与实际任务状态展示。预置养殖数据为模拟数据，业务截止日2026-08-15。",
         lifespan=lifespan,
     )
+
+    @app.exception_handler(speech.SpeechError)
+    async def speech_error(request, exc):
+        return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})
+
+    @app.get("/api/speech/config", tags=["语音输入"])
+    def speech_config():
+        # Public capabilities only; never include service URLs or credentials.
+        return speech.capabilities()
+
+    @app.post("/api/speech/transcribe", tags=["语音输入"])
+    async def speech_transcribe(file: UploadFile = File(...)):
+        try:
+            data = await file.read(speech.MAX_BYTES + 1)
+            return await speech.transcribe(data, file.filename, file.content_type)
+        finally:
+            await file.close()
 
     @app.exception_handler(CsvImportError)
     async def csv_error(request, exc):

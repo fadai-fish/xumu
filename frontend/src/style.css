@@ -1100,3 +1100,11 @@ button:disabled {
   .human-home-content { padding: 0; }
   .app-header .business-date { display: none; }
 }
+
+.voice-input { margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid #e4ece6; }
+.voice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.voice-actions svg { margin-right: 7px; }
+.voice-hint { color: #7a8c80; font-size: 11px; }
+.voice-timer { color: #1d7756; font-variant-numeric: tabular-nums; font-size: 12px; }
+.voice-message { margin: 7px 0 0; font-size: 12px; color: #547860; }
+.voice-error { color: #a54b3c; }
