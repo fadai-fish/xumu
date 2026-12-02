@@ -165,6 +165,23 @@ export const farmTables = {
     ],
   },
 };
+farmTables.batch_history_periods = {
+  label: "猪群历史管理",
+  columnWidths: { record_id: 105, batch_id: 150, house_id: 150, growth_stage: 105, start_date: 110, end_date: 110, cohort_id: 160 },
+  pk: "record_id",
+  parent: "pig_batches",
+  object: "batch_id",
+  time: "start_date",
+  fields: [
+    f("record_id", "记录编号"),
+    ref("batch_id", "猪群", "pig_batches"),
+    ref("house_id", "历史猪舍", "pig_houses"),
+    stage("growth_stage", "历史生长阶段"),
+    date("start_date", "开始日期"),
+    date("end_date", "结束日期"),
+    f("cohort_id", "已确认群体标识（未知留空）", "text", { optional: true }),
+  ],
+};
 export const standardFields = [
   f("standard_id", "标准编号"),
   f("domain", "领域", "select", { options: domains }),

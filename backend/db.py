@@ -7,6 +7,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from .schemas import TABLES, parse_day, parse_time
+from . import batch_history
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEMO_DATE = "2026-08-15"
@@ -104,13 +105,13 @@ def init_db(path=None):
     path = database_path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with connect(path) as conn:
-        conn.executescript(SCHEMA)
+        conn.executescript(SCHEMA + batch_history.SCHEMA)
     return path
 
 
 def table_info(table):
     if table not in TABLES:
-        raise ValueError("仅支持七类养殖数据表")
+        raise ValueError("仅支持已注册的养殖数据表")
     return TABLES[table]
 
 
@@ -128,9 +129,9 @@ def validate_row(table, payload):
 
 
 def check_parent(conn, table, row):
-    parent = table_info(table).get("parent")
-    if parent:
-        field, parent_table = parent
+    info = table_info(table)
+    parents = ([info["parent"]] if "parent" in info else []) + list(info.get("extra_parents", ()))
+    for field, parent_table in parents:
         pk = TABLES[parent_table]["pk"]
         if not conn.execute(f"SELECT 1 FROM {parent_table} WHERE {pk}=?", (row[field],)).fetchone():
             raise ValueError(f"关联对象不存在：{field}={row[field]}")
@@ -212,6 +213,8 @@ def list_rows(table, *, q=None, object_id=None, start=None, end=None, order="asc
         raise ValueError("order 只能是 asc 或 desc")
     if q:
         fields = [f for f in (info["pk"], "name", "breed") if f in info["model"].model_fields]
+        if table == "batch_history_periods":
+            fields.extend(("batch_id", "house_id", "growth_stage", "cohort_id"))
         where.append("(" + " OR ".join(f"{f} LIKE ?" for f in fields) + ")")
         args.extend([f"%{q}%"] * len(fields))
     if object_id:
@@ -224,7 +227,7 @@ def list_rows(table, *, q=None, object_id=None, start=None, end=None, order="asc
             raise ValueError("日期范围筛选用于养殖记录")
         lower, upper, exclusive = time_bounds(start, end, info["time"] == "observed_at")
         if lower:
-            where.append(f"{info['time']}>=?")
+            where.append("end_date>=?" if table == "batch_history_periods" else f"{info['time']}>=?")
             args.append(lower)
         if upper:
             where.append(f"{info['time']}{'<' if exclusive else '<='}?")
@@ -264,9 +267,11 @@ def get_batch_house(batch_id, start=None, end=None, path=None):
     if start is None or end is None:
         raise ValueError("历史归属查询须同时提供开始和结束日期")
     time_bounds(start, end)
-    if batch_id == "PG-001" and batch["house_id"] == "A01" and "2026-08-01" <= start <= end <= DEMO_DATE:
-        return {"house": get_row("pig_houses", "A01", path), "basis": "测试方案已知模拟场景：2026-08-01至15日固定在A01"}
-    return {"house": None, "basis": "历史猪舍归属不明确，请补充；未将当前归属视为历史归属"}
+    history = batch_history.resolve(batch_id, start, end, path)
+    if history["house_id"] is not None:
+        return {"house": get_row("pig_houses", history["house_id"], path),
+                "basis": "历史管理记录完整覆盖查询周期且猪舍一致", "history": history}
+    return {"house": None, "basis": "历史猪舍归属缺失或跨猪舍，请补充或分段查询；未将当前归属视为历史归属", "history": history}
 
 
 def get_feeding_records(batch_id, start=None, end=None, path=None):

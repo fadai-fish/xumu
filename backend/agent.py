@@ -50,7 +50,7 @@ OBJECT_DESCRIPTION = "对象类型：batch=猪群批次（如PG-001）；house=�
 STAGE = (str | None, Field(default=None, description="已知阶段，如growing、fattening、nursery、gestating、lactating；不明确则省略，不能把breeding直接当作gestating。"))
 WEIGHT = (Positive | None, Field(default=None, description="实际平均体重，kg；未知则省略。"))
 CONDITIONS = (str | None, Field(default=None, description="用户或资料已明确的适用条件，如高温天气管理；不能自行假定。"))
-FIXED_GROUP = (bool | None, Field(default=None, description="仅在用户确认整个分析周期无进出群时填true；未知省略。演示PG-001的固定群体依据由工具内部判断。"))
+FIXED_GROUP = (bool | None, Field(default=None, description="仅在用户确认整个分析周期无进出群时填true；未知省略。工具会查询历史管理记录判断群体连续性，存在已知成员变化时不得覆盖。"))
 BATCH_PERIOD = {
     "batch_id": (Text, Field(description="猪群批次编号，例如PG-001。")),
     "start": (Day, Field(description="开始日期YYYY-MM-DD；生产工具指起始日末称重。")),

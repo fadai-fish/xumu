@@ -141,6 +141,7 @@ const recordCount = computed(() =>
     "growth_records",
     "environment_records",
     "reproduction_records",
+    "batch_history_periods",
   ].reduce((s, k) => s + (counts.value[k] || 0), 0),
 );
 </script>
@@ -175,6 +176,9 @@ const recordCount = computed(() =>
         :label="c.label"
         :name="key"
     /></el-tabs>
+    <p v-if="table === 'batch_history_periods'" class="table-note">
+      历史周期包含起止当天，同一猪群不可重叠。相同群体标识表示已确认成员不变，不能仅凭头数相同填写；未知时留空。日期筛选显示与所选范围相交的记录。
+    </p>
     <div class="toolbar">
       <el-input
         v-model="q"
@@ -264,7 +268,7 @@ const recordCount = computed(() =>
         v-for="f in config.fields"
         :key="f.key"
         :label="f.label"
-        :min-width="f.type === 'datetime' ? 180 : f.table ? 185 : 135"
+        :min-width="config.columnWidths?.[f.key] ?? (f.type === 'datetime' ? 180 : f.table ? 185 : 135)"
         ><template #default="{ row }">{{
           displayValue(f, row[f.key], references)
         }}</template></el-table-column

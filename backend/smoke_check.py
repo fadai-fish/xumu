@@ -23,7 +23,8 @@ from .init_data import DEFAULT_ARCHIVE, initialize_demo
 
 
 def main():
-    expected = dict(zip(db.TABLES, [3, 2, 3, 14, 15, 28, 9]))
+    with ZipFile(DEFAULT_ARCHIVE) as package:
+        expected = json.loads(package.read("demo_manifest.json"))["counts"]
     with tempfile.TemporaryDirectory(prefix="xumu-smoke-") as temporary:
         path = Path(temporary) / "test.sqlite3"
         initialized = initialize_demo(path)
@@ -33,7 +34,7 @@ def main():
         assert all(v["inserted"] == 0 for v in repeated["tables"].values())
         assert db.get_row("pig_houses", "A01", path)["name"] == "用户修改的名称"
         with db.connect(path) as conn:
-            assert conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table'").fetchone()[0] == 11
+            assert conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table'").fetchone()[0] == 12
             for table in ("knowledge_documents", "knowledge_chunks", "reference_standards", "decision_tasks"):
                 assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
         assert db.get_batch_house("PG-001", "2026-08-09", "2026-08-15", path)["house"]["house_id"] == "A01"
@@ -42,7 +43,7 @@ def main():
         assert len(db.get_growth_records("PG-001", "2026-08-01", "2026-08-15", path)) == 15
         assert len(db.get_environment_records("A01", "2026-08-09", "2026-08-15", path)) == 14
         assert len(db.get_reproduction_comparison(["S001", "S002", "S003"], 2, 4, path)) == 9
-        print("PASS: 11 tables, 74 seed records, repeat initialization preserves user edits, related queries")
+        print("PASS: 12 tables, unified seed records, repeat initialization preserves user edits, related queries")
 
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
@@ -88,14 +89,13 @@ def main():
             for table, info in db.TABLES.items():
                 original = db.list_rows(table, path=path)[0]
                 original[info["pk"]] = "TEMP-" + table
-                if "parent" in info:
-                    field, parent_table = info["parent"]
+                for field, parent_table in ([info["parent"]] if "parent" in info else []) + list(info.get("extra_parents", ())):
                     original[field] = "TEMP-" + parent_table
                 route = f"/api/{table}"
                 assert request(route, "POST", original)[0] == 201
                 identifier = original[info["pk"]]
                 assert request(route + "/" + identifier)[1][info["pk"]] == identifier
-                edits = {"name": "临时改名", "breed": "临时品种", "temperature_c": 29, "total_born": 18, "count": 121}
+                edits = {"name": "临时改名", "breed": "临时品种", "temperature_c": 29, "total_born": 18, "count": 121, "cohort_id": "TEMP-COHORT"}
                 field = next(key for key in edits if key in original)
                 value = edits[field]
                 assert request(route + "/" + identifier, "PATCH", {field: value})[1][field] == value
@@ -103,7 +103,7 @@ def main():
             for route in reversed(created):
                 assert request(route, "DELETE")[0] == 204
                 assert request(route)[0] == 404
-            print("PASS: real FastAPI startup/Swagger, list filters, seven-table CRUD, referenced deletion rejected")
+            print("PASS: real FastAPI startup/Swagger, list filters, eight-table CRUD, referenced deletion rejected")
 
             def upload(content):
                 boundary = "xumu-smoke-boundary"
@@ -116,7 +116,7 @@ def main():
                 mixed = (invalid[0] + "\n" + valid_line + "\n" + "\n".join(invalid[1:])).encode()
                 status, result = upload(mixed)
                 assert status == 422 and {item["row"] for item in result["errors"]} == {3, 4, 5, 6}
-                assert len(db.list_rows("feeding_records", path=path)) == 14
+                assert len(db.list_rows("feeding_records", path=path)) == expected["feeding_records"]
                 assert upload(package.read("04_异常测试/feeding_records_duplicate.csv"))[0] == 422
                 assert upload((invalid[0] + "\n" + valid_line).encode())[0] == 200
                 assert request("/api/feeding_records/TEMP-CSV", "DELETE")[0] == 204

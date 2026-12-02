@@ -122,11 +122,15 @@ def _nutrition(rows, weight_kg, stage, conditions, path):
 
 
 def analyze_nutrition(batch_id, start, end, conditions=None, path=None):
-    """Inclusive feeding dates; compare against the explicitly dated batch profile."""
+    """Inclusive feeding dates; use historical stage and dated end weight for references."""
     days = _days(start, end)
     batch = db.get_batch(batch_id, path)
     rows = db.get_feeding_records(batch_id, start, end, path)
-    result = _nutrition(rows, batch["avg_weight_kg"], batch["growth_stage"], conditions, path)
+    history = db.batch_history.resolve(batch_id, start, end, path)
+    end_growth = db.get_growth_records(batch_id, end, end, path)
+    weight = end_growth[0]["avg_weight_kg"] if end_growth else (batch["avg_weight_kg"] if batch["as_of_date"] == end else None)
+    historical_stage = history["growth_stage"] or (batch["growth_stage"] if start == end == batch["as_of_date"] else None)
+    result = _nutrition(rows, weight, historical_stage, conditions, path)
     missing_dates = sorted(set(days) - {row["date"] for row in rows})
     result.update(object=batch, period={"start": start, "end": end}, missing_dates=missing_dates,
                   total_feed_kg=result["observed_total_feed_kg"] if not missing_dates else None)
@@ -134,7 +138,13 @@ def analyze_nutrition(batch_id, start, end, conditions=None, path=None):
         result["limitations"].append("饲喂日期不完整，仅汇总已记录耗料；不能作为完整周期总耗料。")
     if not rows:
         result["limitations"].append("该猪群在所选周期无饲喂记录；需补充日采食量及所分析的营养成分。")
-    result["limitations"].append(f"标准匹配采用{batch['as_of_date']}档案体重和阶段，不自动推断历史阶段。")
+    result["history"] = history
+    result["reference_context"] = {
+        "stage": historical_stage, "weight_kg": weight, "weight_date": end if weight is not None else None,
+        "stage_source": "batch_history_periods" if history["growth_stage"] else "pig_batches" if historical_stage else None,
+        "weight_source": "growth_records" if end_growth else "pig_batches" if weight is not None else None,
+    }
+    result["limitations"].append("标准匹配使用分析期末有效体重和完整覆盖周期的历史阶段；单日与档案日期一致时可采用当日档案阶段。缺少依据时不推断，期末体重仅代表该时点。")
     return result
 
 
@@ -174,13 +184,24 @@ def analyze_environment(start, end, *, house_id=None, batch_id=None, stage=None,
         end_day = (datetime.fromisoformat(upper) - timedelta(microseconds=int(exclusive))).date().isoformat()
         association = db.get_batch_house(batch_id, lower[:10], end_day, path)
         result["association_basis"] = association["basis"]
+        result["history"] = association["history"]
         if association["house"] is None:
             result.update(house=None, statistics={}, comparisons={}, trend=[], missing_information=["分析周期内的历史猪舍归属"])
             return result
         house_id = association["house"]["house_id"]
-        stage = stage or batch["growth_stage"]
-        weight_kg = weight_kg if weight_kg is not None else batch["avg_weight_kg"]
-        result["limitations"].append(f"默认阶段和体重来自{batch['as_of_date']}猪群档案；调用者可提供分析时点的实际阶段与体重。")
+        stage = stage or association["history"]["growth_stage"]
+        if weight_kg is None:
+            # Exact intraday queries cannot use a weight measured later that day.
+            weight_day = end_day if exclusive else (date.fromisoformat(end_day) - timedelta(days=1)).isoformat()
+            end_growth = db.get_growth_records(batch_id, weight_day, weight_day, path)
+            weight_kg = end_growth[0]["avg_weight_kg"] if end_growth else (batch["avg_weight_kg"] if batch["as_of_date"] == weight_day else None)
+            if not exclusive and db.batch_history.resolve(batch_id, weight_day, end_day, path)["cohort_id"] is None:
+                weight_kg = None  # Never carry a previous group's weight across a membership change or gap.
+            result["weight_basis"] = {"date": weight_day if weight_kg is not None else None,
+                                      "source": None if weight_kg is None else "growth_records" if end_growth else "pig_batches"}
+        else:
+            result["weight_basis"] = {"source": "caller"}
+        result["limitations"].append("默认阶段来自完整覆盖周期的历史记录；整日查询用期末日末体重，日内查询仅在同一群体连续性明确时用前一日末体重。调用者可提供实际阶段与体重，缺少依据时不推断。")
     result["house"] = db.get_row("pig_houses", house_id, path)
     rows = db.get_environment_records(house_id, start, end, path)
     units = {"temperature_c": "℃", "humidity_pct": "%", "ammonia_ppm": "ppm", "co2_ppm": "ppm"}
@@ -191,7 +212,7 @@ def analyze_environment(start, end, *, house_id=None, batch_id=None, stage=None,
     for comparison in result["comparisons"].values():
         for item in comparison["reference"]["missing_conditions"]:
             missing.extend(item["missing"])
-    result.update(stage=stage, conditions=conditions, trend=rows, missing_information=list(dict.fromkeys(missing)))
+    result.update(stage=stage, weight_kg=weight_kg, conditions=conditions, trend=rows, missing_information=list(dict.fromkeys(missing)))
     return result
 
 
@@ -250,13 +271,15 @@ def analyze_growth(batch_id, start, end, fixed_group=None, path=None):
     observed_feed = math.fsum(row["total_feed_kg"] for row in feeding) if feeding else None
     complete_feed = bool(feed_days) and not missing_feed
     counts = {row["count"] for row in growth + feeding}
-    known_demo = (batch_id == "PG-001" and "2026-08-01" <= start <= end <= db.DEMO_DATE
-                  and counts == {120})
-    confirmed = fixed_group is True or (fixed_group is None and known_demo)
+    history = db.batch_history.resolve(batch_id, start, end, path)
+    known_cohort = history["cohort_id"] is not None
+    confirmed = not history["cohort_conflict"] and (fixed_group is True or (fixed_group is None and known_cohort))
     fixed = confirmed and len(counts) == 1
     limits = ["体重为日末称重；耗料日期不包含起始称重当天。"]
     if not elapsed:
         limits.append("称重间隔为0天，不能计算日增重或料肉比。")
+    if history["cohort_conflict"]:
+        limits.append("历史记录显示周期跨越不同群体标识，即使头数相同或传入fixed_group=true，也不能确认固定群体。")
     if not fixed:
         missing.append("固定群体连续性及一致头数")
         limits.append("缺少固定群体确认或记录存在头数变化，不能确定群体总增重和料肉比；平均体重差仅作描述。")
@@ -275,8 +298,9 @@ def analyze_growth(batch_id, start, end, fixed_group=None, path=None):
             "observed_total_feed_kg": observed_feed, "total_gain_kg": gain, "feed_gain_ratio": fcr,
             "feed_kg_per_head_day": _stats([row["feed_kg_per_head_day"] for row in feeding], "kg/头/天"),
             "fixed_group": fixed,
-            "fixed_group_basis": ("调用者确认本周期无进出群且记录头数一致" if fixed_group is True else
-                                  "测试方案PG-001在2026-08-01至15日为固定120头" if known_demo and fixed else None),
+            "fixed_group_basis": (None if not fixed else "调用者确认本周期无进出群且记录头数一致" if fixed_group is True else
+                                  "历史管理记录完整覆盖周期且确认群体成员一致"),
+            "history": history,
             "growth_trend": growth, "feeding_records": feeding, "missing_feed_dates": missing_feed,
             "missing_information": missing, "limitations": limits}
 

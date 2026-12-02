@@ -1,4 +1,4 @@
-"""Seven business data models, shared by HTTP requests and CSV imports."""
+"""Business data models, shared by HTTP requests and CSV imports."""
 
 import re
 from datetime import date, datetime, timedelta, timezone
@@ -125,6 +125,22 @@ class ReproductionRecord(BusinessData):
         return self
 
 
+class BatchHistoryPeriod(BusinessData):
+    record_id: Text
+    batch_id: Text
+    house_id: Text
+    growth_stage: Text
+    start_date: Day
+    end_date: Day
+    cohort_id: Text | None = None
+
+    @model_validator(mode="after")
+    def ordered(self):
+        if self.start_date > self.end_date:
+            raise ValueError("历史周期开始日期不能晚于结束日期")
+        return self
+
+
 # This whitelist is also the only source of SQL table/column identifiers.
 TABLES = {
     "pig_houses": {"model": PigHouse, "pk": "house_id"},
@@ -134,6 +150,7 @@ TABLES = {
     "growth_records": {"model": GrowthRecord, "pk": "record_id", "parent": ("batch_id", "pig_batches"), "time": "date", "unique": ("batch_id", "date")},
     "environment_records": {"model": EnvironmentRecord, "pk": "record_id", "parent": ("house_id", "pig_houses"), "time": "observed_at", "unique": ("house_id", "observed_at")},
     "reproduction_records": {"model": ReproductionRecord, "pk": "record_id", "parent": ("pig_id", "breeding_pigs"), "time": "farrow_date", "unique": ("pig_id", "parity")},
+    "batch_history_periods": {"model": BatchHistoryPeriod, "pk": "record_id", "parent": ("batch_id", "pig_batches"), "extra_parents": (("house_id", "pig_houses"),), "time": "start_date", "unique": ("batch_id", "start_date")},
 }
 
 

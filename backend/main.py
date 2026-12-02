@@ -81,7 +81,9 @@ def create_app(path=None):
     @app.exception_handler(sqlite3.IntegrityError)
     async def integrity_error(request, exc):
         message = "数据违反必要约束，请检查字段"
-        if "FOREIGN KEY" in str(exc):
+        if "猪群历史周期不能重叠" in str(exc):
+            message = "同一猪群的历史周期不能重叠（开始和结束日期均包含在内）"
+        elif "FOREIGN KEY" in str(exc):
             message = "存在关联档案或养殖记录，不能删除被引用的对象；请先处理关联数据"
         elif "UNIQUE" in str(exc):
             message = "主键或业务唯一键重复，未覆盖已有记录"
