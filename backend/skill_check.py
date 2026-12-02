@@ -36,11 +36,16 @@ def rejected(call, text=None):
 
 
 def main():
-    original = skills.ROOT
-    assert names(skills.discover_skills()) == {"nutrition", "environment", "breeding", "production"}
+    formal = {"nutrition_assessment", "diet_assessment", "feeding_adjustment", "environment_assessment", "heat_impact_analysis", "reproduction_assessment", "sow_selection", "production_comparison", "market_planning", "same_house_comparison", "production_anomaly"}
+    snapshot = skills.discover_skills()
+    assert not snapshot["errors"] and formal <= names(snapshot)
+    assert not names(snapshot) & {"nutrition", "environment", "breeding", "production"}
     with tempfile.TemporaryDirectory(prefix="xumu-skill-check-") as folder:
         folder = Path(folder); root = folder / "skills"
-        shutil.copytree(original, root)
+        root.mkdir()
+        write_skill(root, "method_a", body="# 测试方法\n固定的测试正文")
+        write_skill(root, "method_b", domain="environment")
+        original_text = (root/"method_a"/"SKILL.md").read_text()
         path = folder / "test.sqlite3"; initialize_demo(path)
         with patch.object(skills, "ROOT", root):
             first = skills.discover_skills()
@@ -54,16 +59,16 @@ def main():
             write_skill(root, "nutrition_extra", description="修改后的描述", body="# 新正文")
             assert next(x for x in skills.discover_skills()["skills"] if x['name']=='nutrition_extra')['description']=="修改后的描述"
             rejected(lambda: skills.load_skill('nutrition_extra', loaded_skills=set(), snapshot=snapshot), '变化')
-            loaded = set(); result = skills.load_skill('nutrition', loaded_skills=loaded, snapshot=snapshot)
-            assert result['content'].startswith('# 营养分析') and loaded == {'nutrition'}
-            (root/'nutrition'/'SKILL.md').unlink()
-            repeated = skills.load_skill('nutrition', loaded_skills=loaded, snapshot=snapshot)
+            loaded = set(); result = skills.load_skill('method_a', loaded_skills=loaded, snapshot=snapshot)
+            assert result['content'].startswith('# 测试方法') and loaded == {'method_a'}
+            (root/'method_a'/'SKILL.md').unlink()
+            repeated = skills.load_skill('method_a', loaded_skills=loaded, snapshot=snapshot)
             assert repeated['already_loaded'] and 'content' not in repeated and repeated['sha256']==result['sha256']
-            assert 'nutrition' not in names(skills.discover_skills())
-            rejected(lambda: skills.load_skill('nutrition', loaded_skills=set(), snapshot=snapshot), '删除')
+            assert 'method_a' not in names(skills.discover_skills())
+            rejected(lambda: skills.load_skill('method_a', loaded_skills=set(), snapshot=snapshot), '删除')
             for name in ('../nutrition', '/etc/passwd', 'nutrition/SKILL.md', 'UNKNOWN', 'missing'):
                 rejected(lambda: skills.load_skill(name, loaded_skills=set(), snapshot=snapshot))
-            shutil.copy(original/'nutrition/SKILL.md',root/'nutrition/SKILL.md')
+            (root/'method_a'/'SKILL.md').write_text(original_text)
             for name, content in {
                 'bad_yaml':'---\nname: [\n---\nbody',
                 'deep_yaml':'---\nname: deep_yaml\ndescription: '+ '['*600+'x'+']'*600+'\ndomain: nutrition\n---\nbody',
@@ -79,18 +84,26 @@ def main():
                 (root/name).mkdir();(root/name/'SKILL.md').write_text(content)
             outside=folder/'outside';outside.mkdir();write_skill(outside,'escape')
             (root/'escape').symlink_to(outside/'escape',target_is_directory=True)
-            (root/'filelink').mkdir();(root/'filelink'/'SKILL.md').symlink_to(original/'nutrition/SKILL.md')
+            (root/'filelink').mkdir();(root/'filelink'/'SKILL.md').symlink_to(root/'method_a'/'SKILL.md')
             invalid=skills.discover_skills()
             assert names(invalid)==names(snapshot) and len(invalid['errors'])==12
             # Duplicate names cannot silently win by directory order.
-            (root/'duplicate').mkdir();(root/'duplicate'/'SKILL.md').write_text((root/'nutrition'/'SKILL.md').read_text())
+            (root/'duplicate').mkdir();(root/'duplicate'/'SKILL.md').write_text((root/'method_a'/'SKILL.md').read_text())
             dup=skills.discover_skills()
-            assert 'nutrition' not in names(dup) and sum('Skill名称重复' in e['error'] for e in dup['errors'])==2
+            assert 'method_a' not in names(dup) and sum('Skill名称重复' in e['error'] for e in dup['errors'])==2
             shutil.rmtree(root/'duplicate')
             with patch.object(skills, 'MAX_ENTRIES', 1):assert skills.discover_skills()['errors'] and not skills.discover_skills()['skills']
             with patch.object(skills, 'MAX_DIRECTORY_BYTES', 100):assert any('读取限制' in e['error'] for e in skills.discover_skills()['errors'])
             with patch.object(skills, 'MAX_SKILLS', 1):assert len(skills.discover_skills()['skills'])==1
             with patch.object(skills, 'MAX_CATALOG_BYTES', 10):assert not skills.discover_skills()['skills']
+            write_skill(root, 'nutrition', body='# 已注入的旧正文')
+            legacy_snapshot = skills.discover_skills(); legacy_loaded = set()
+            old_body = skills.load_skill('nutrition', loaded_skills=legacy_loaded, snapshot=legacy_snapshot)
+            shutil.rmtree(root/'nutrition')
+            assert 'nutrition' not in names(skills.discover_skills())
+            rejected(lambda: skills.load_skill('nutrition', loaded_skills=set(), snapshot=legacy_snapshot), '删除')
+            assert skills.load_skill('nutrition', loaded_skills=legacy_loaded, snapshot=legacy_snapshot)['already_loaded']
+            assert old_body['content'] == '# 已注入的旧正文'
             print('PASS: dynamic add/edit/delete, same/cross domain, bounded metadata/body/catalog, malformed YAML, duplicate names, traversal, symlinks and changed files.')
 
             allowed=set(agent.TOOL_REGISTRY); loaded=set(); snap=skills.discover_skills()
@@ -108,9 +121,9 @@ def main():
             # Exercise the real runtime/persistence with a deterministic native-protocol
             # stand-in, explicitly separate from the real API acceptance runs.
             requests=[]
-            steps=[ [('load_skill',{'name':'nutrition'}),('analyze_nutrition',nutrition),('load_skill',{'name':'combined'})],
+            steps=[ [('load_skill',{'name':'method_a'}),('analyze_nutrition',nutrition),('load_skill',{'name':'combined'})],
                     [('ask_user',{'question':'请补充采食量'})],
-                    [('load_skill',{'name':'nutrition'}),('analyze_nutrition',nutrition)], '依据真实计算完成。' ]
+                    [('load_skill',{'name':'method_a'}),('analyze_nutrition',nutrition)], '依据真实计算完成。' ]
             def completion(**kwargs):
                 requests.append(copy.deepcopy(kwargs));step=steps.pop(0)
                 calls=None if isinstance(step,str) else [NS(id=f'check-{len(requests)}-{i}',type='function',function=NS(name=n,arguments=json.dumps(a))) for i,(n,a) in enumerate(step)]
@@ -119,12 +132,12 @@ def main():
             with patch.object(agent, 'llm_config', return_value=('https://unused.invalid/v1','protocol-only','not-a-key')), patch.object(agent, 'OpenAI') as factory:
                 factory.return_value.__enter__.return_value=client
                 waiting=tasks.create_task({'question':'检查营养并等待补充'},path=path)
-                assert waiting['status']=='waiting_input' and waiting['loaded_skills']==['combined','nutrition']
+                assert waiting['status']=='waiting_input' and waiting['loaded_skills']==['combined','method_a']
                 saved=tasks.load_task(waiting['id'],path)
                 first_messages=copy.deepcopy(saved['messages']);first_logs=copy.deepcopy(saved['tool_calls'])
                 initial=requests[0]['messages'][0]['content']
-                assert '# 营养分析' not in initial and '# 新正文' not in initial
-                (root/'nutrition'/'SKILL.md').write_text('已删除原文并改动')
+                assert '# 测试方法' not in initial and '# 新正文' not in initial
+                (root/'method_a'/'SKILL.md').write_text('已删除原文并改动')
                 write_skill(root,'later')
                 final=tasks.reply_task(waiting['id'],{'answer':'每天1.8公斤'},path=path)
                 assert final['id']==waiting['id'] and final['status']=='completed'

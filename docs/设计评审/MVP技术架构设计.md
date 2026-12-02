@@ -53,7 +53,7 @@
 
 ## 4 Skill与Tool
 
-本地Skill按一级子目录动态发现，使用name、description、domain三个YAML Front Matter字段及Markdown正文。原有四份内容保留，新增合法Skill无需修改源码或重启。过程性知识与执行权限分离，不建立插件、审核或版本体系。
+本地Skill按一级子目录动态发现，使用name、description、domain三个YAML Front Matter字段及Markdown正文。5.4将四份综合内容迁移为11个单一职责Skill；新增合法Skill无需修改源码或重启。过程性知识与执行权限分离，不建立插件、审核或版本体系。
 
 | 类型 | 能力 |
 |---|---|
@@ -65,7 +65,7 @@
 
 用一个函数字典将工具名映射到Python函数；每轮可用工具由注册表与任务服务端白名单决定，不依赖Skill加载集合。Skill可以建议工具但不能注册、授权或执行工具。Tool用普通描述和参数Schema供模型调用，服务端不执行任意代码或模型自行声明的工具。第5.2阶段在通用工具中提供get_database_schema和execute_readonly_sql，由SQLite只读连接、Authorizer八表白名单及查询资源上限约束模型生成的SQL；业务语义见backend/semantic_schema.yaml，结构信息来自真实SQLite。
 
-跨领域分析仍由同一个循环完成；场景入口不替模型指定固定执行路径，也不强制加载全部四个Skill。指标查询与计算可合并在少量领域函数中，无需单独的指标注册或单位转换框架。
+跨领域分析仍由同一个循环完成；场景入口不替模型指定固定执行路径，也不强制加载全部Skill。指标查询与计算可合并在少量领域函数中，无需单独的指标注册或单位转换框架。
 
 必要计算口径直接写在相关函数中：
 
