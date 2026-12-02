@@ -1,0 +1,108 @@
+{
+  "checks": [
+    {
+      "case": "G",
+      "task_id": "1bc7e5053668471cb3c26b0a8c7af736",
+      "charts": 1,
+      "cards": 0,
+      "tables": 0,
+      "overflow": false
+    },
+    {
+      "case": "F",
+      "task_id": "a82a7a4151714e79ae4c98837aabeca4",
+      "charts": 1,
+      "cards": 0,
+      "tables": 0,
+      "overflow": false
+    },
+    {
+      "case": "E1",
+      "task_id": "9fbe39e8eb1c4156b885e498ec8dcab1",
+      "charts": 0,
+      "cards": 3,
+      "tables": 0,
+      "overflow": false
+    },
+    {
+      "case": "E2",
+      "task_id": "00603cbc7c804728bd7ca3a26502ecd3",
+      "charts": 0,
+      "cards": 0,
+      "tables": 1,
+      "overflow": false
+    },
+    {
+      "case": "D",
+      "task_id": "56cb49b8f213413d9fc39ff0d55de431",
+      "charts": 1,
+      "cards": 0,
+      "tables": 0,
+      "overflow": false
+    },
+    {
+      "case": "C",
+      "task_id": "ce300653f1474a9b815ebc25c031f0d1",
+      "charts": 1,
+      "cards": 0,
+      "tables": 1,
+      "overflow": false
+    },
+    {
+      "case": "A",
+      "task_id": "de4cea6139e549548c59c6383902d530",
+      "charts": 0,
+      "cards": 0,
+      "tables": 0,
+      "overflow": false
+    },
+    {
+      "case": "B2",
+      "task_id": "4969a74bf10e4d06932256646959b2db",
+      "charts": 0,
+      "cards": 0,
+      "tables": 1,
+      "overflow": false
+    },
+    {
+      "case": "H",
+      "task_id": "1a841bf7367c4ab6a7a94bca17f9b50a",
+      "charts": 1,
+      "cards": 0,
+      "tables": 1,
+      "overflow": false
+    },
+    {
+      "case": "I",
+      "task_id": "6960ed6ccd71450a94abe46ea20f148b",
+      "charts": 0,
+      "cards": 0,
+      "tables": 0,
+      "overflow": false
+    },
+    {
+      "case": "J2",
+      "task_id": "d217c37107264188b3e603cd64b2ba0a",
+      "charts": 1,
+      "cards": 0,
+      "tables": 1,
+      "overflow": false
+    },
+    {
+      "case": "legacy",
+      "task_id": "554c7988d4ba4263b74b39d3983632e9",
+      "charts": 0
+    }
+  ],
+  "errors": [],
+  "posts": [],
+  "notes": [
+    "通过真实保存任务的GET接口恢复；未创建新任务或重跑模型/SQL",
+    "G检查1440和1920、来源跳转、页面切换销毁/恢复ECharts实例"
+  ],
+  "detail_checks": {
+    "pagination": "J2第2页2条记录，PG-008明确显示排除原因",
+    "horizontal_scroll": "已滚动并检查右侧有效性列",
+    "errors": []
+  }
+}

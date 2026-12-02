@@ -223,6 +223,7 @@ async function submit(isReply = false) {
     return;
   }
   setBusy(true);
+  if (isReply && task.value) task.value = { ...task.value, presentation: null, presentation_error: null };
   error.value = "";
   disconnected.value = false;
   let started = false, terminal = null;
@@ -571,7 +572,7 @@ const conversation = computed(() => {
               >
             </div>
           </section>
-          <DecisionCharts :task="task">
+          <DecisionCharts :task="task" :active="active">
             <DecisionReport v-if="task.report" :key="task.id + task.updated_at" :report="task.report" :citations="task.citations" />
           </DecisionCharts>
         </div>

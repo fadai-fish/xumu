@@ -11,6 +11,7 @@ import json
 import math
 import os
 import sys
+from uuid import uuid4
 from typing import Literal
 from urllib.parse import urlparse
 
@@ -18,11 +19,11 @@ from dotenv import dotenv_values
 from openai import OpenAI, APIStatusError, APITimeoutError, APIConnectionError
 from pydantic import ConfigDict, Field, ValidationError, create_model
 
-from . import db, tools, text_to_sql
+from . import db, tools, text_to_sql, presentation, presentation_data
 from .schemas import Day, Domain, Text, Positive, Nonnegative, Percent
 from .skill_loader import discover_skills, catalog_metadata, load_skill, NAME_PATTERN, LEGACY_NOTICE
 
-GENERAL_TOOLS = frozenset({"find_objects", "get_object_details", "search_knowledge", "query_reference_standards", "load_skill", "ask_user", "get_database_schema", "execute_readonly_sql"})
+GENERAL_TOOLS = frozenset({"find_objects", "get_object_details", "search_knowledge", "query_reference_standards", "load_skill", "ask_user", "get_database_schema", "execute_readonly_sql", "set_result_presentation"})
 
 
 SYSTEM_PROMPT = """你是生猪养殖辅助决策智能体，为大模型驱动的生猪养殖数字人交互式辅助决策系统提供专业分析。以真实数据和专业工具完成用户问题，用中文回答。
@@ -48,7 +49,16 @@ SQL只用于八张养殖业务表的只读查询。先按正确粒度聚合再�
 生产排名须检查周期内全部生长和饲喂记录的头数，不能只检查首末称重头数；历史覆盖完整且cohort_id唯一非空才支持固定群体，FCR还必须耗料完整且总增重为正。
 SQL可筛选候选对象或提供跨对象统计，再按实际需要加载Skill、调用专业工具、查询适用标准或检索知识。专业决策结合真实结果和依据，不设固定调用链。
 SQL出错时根据工具返回错误与Schema纠正，同一查询最多纠正两次；仍失败就说明限制或使用已有专业工具，不无限重试。注意查询截断状态，不能将前100行当成全体。
-最终回答使用普通Markdown；不生成图表配置。纯数据查询直接给简洁结果或小表格，包含日期、单位和缺失限制，不强制专业建议或四段式报告。通用SQL结果尚无专用图表，必要数值请在回答中展示。
+最终回答使用普通Markdown；图表仅通过set_result_presentation提交受限展示配置，不在报告中写ECharts代码。纯数据查询直接给简洁结果；详细多行数据优先使用通用table展示而不是在报告中重写Markdown长表，包含日期、单位和缺失限制，不强制专业建议或四段式报告。有展示价值时可按需调用通用展示工具，必要数值也可在回答中展示。
+展示是可选能力，不设问题/Skill/工具到图表的固定映射。简单单值可以只回答；详细多对象用table，类别比较可用bar，时间趋势用line，少量关键指标用metric。用户要求绘图且数据适合时优先满足，未明确要求也可自主选择。
+成功数据工具响应包含服务端result_ref和datasets描述，实际数值仍在result中。只引用本次用户输入后返回的真实结果，不引用前一用户轮次，不复用已纠正的SQL。专业工具数据集只组织数据，不决定展示类型；不要自行填写业务数值、单位数组或可执行代码。
+set_result_presentation接收items完整方案并整体替换：最多4个metric、1个table、2张bar/line；可以items=[]清除。展示工具计入10轮28次预算，不强制调用，接近预算先完成主要业务和报告。
+source统一为{mode,groups:[{datasets:[{ref,dataset}]}],on?}。single是一组一个数据集，append是一组多个同结构同周期同阶段结果；join为两组，各组可先append，然后on:[{left:字段,right:字段}]做左关联。join结果字段为left.原字段id、right.原字段id。SQL字段使用零基位置或c0/c1等id，重复原列名不用于索引。
+配置顶层只有items，不在顶层设置title；每一个item必须有自己的title和source。只填写该type适用的字段，省略其他字段，不传空数组代替省略。metric选择column和row(零基行号)；table选择columns:[{column,label?}]；bar/line选择category和series:[{column,label?,axis:0或1}]。不提交数据值或完整图表option。不同单位分别放axis=0/1；同单位可以共享轴，未知单位不编造。可用字段与单位以datasets描述为准。
+优先一张图表达相关多个对象和指标，不要每次工具调用都生成一张图。多猪群营养或生产数据可append，再按batch_id联合同周期生产和营养；生产周期(feed_start..feed_end)与营养自然日范围应一致。历史成员、阶段或周期不兼容则不要硬合并。临时营养仅single；SQL跨来源联合需要真实结果含明确period_start/period_end及关联依据，不能用猜测范围填配置。
+营养metrics为单行宽表；comparisons为各指标参考比较表（逐行单位可能不同，宜用table）。生产period_comparison为前后周期宽表，current_metrics/previous_metrics可与对应营养周期关联；出栏forecast可append。这里只说明数据结构，不强制选用或绘图。
+展示前检查SQL每行有效性：包含排除原因或有效性标记的全体初筛表可以保留作说明，但不能把无效群体的原始ADG/FCR/变化率画为有效性能。绘图前应通过只读SQL筛选有效行或用CASE将不适用指标置NULL，也可选择已有有效专业结果；不要仅在报告中写已排除而图中仍保留其数值。SQL数值别名尽量保留明确单位后缀，未知单位不猜测。
+展示错误会返回原因，可在剩余预算内修正；失败时保留分析报告，不伪称图表成功。专业结果的缺失、固定群体、参考条件、采样极值、预测假设及SQL截断必须保留。SQL成功执行不等于业务正确，最终展示选择已经核验的结果。
 以下篇幅和四段建议适用于专业决策报告，不限制纯数据查询必要的结果表。
 最终决策报告简明、专业：单领域整篇建议200～400字，跨领域整篇建议400～600字（数字、英文和标点也计入篇幅，不只计算汉字）；这是写作篇幅目标，不省略必要限制和真实引用。
 优先用四个紧凑段落，以“**关键结论**”“**处理建议**”“**异常与可能原因**”“**必要限制**”作为段首。关键结论只写1～2句，随后给出2～3项优先处理建议，让读者先看到结论与行动。其余两段简要交代可能原因及必要限制。
@@ -79,6 +89,11 @@ def ask_user(question, missing_information=None):
 
 # Simple whitelist: function, description, parameter model. Database path is server-only.
 TOOL_REGISTRY = {
+    "set_result_presentation": {
+        "function": presentation.set_result_presentation,
+        "description": "按需设置当前用户轮次的完整展示方案；只引用响应中的result_ref/dataset，不生成业务数值。支持single、同结构append、两组各自append后一次join；最多4卡片、1表格、2图表。无须先加载Skill。配置失败可修正，不影响报告。",
+        "parameters": presentation.PresentationConfig,
+    },
     "get_database_schema": {
         "function": text_to_sql.get_database_schema,
         "description": "读取当前SQLite八张业务表的真实字段、类型、主外键及完整业务语义、指标口径和历史规则。生成SQL前必须先调用，不返回非业务表。",
@@ -232,7 +247,7 @@ def _error_message(exc):
     return _redact(f"{type(exc).__name__}：{exc}")
 
 
-def execute_tool(name, arguments, *, allowed_tools, path=None, loaded_skills=None, skill_snapshot=None):
+def execute_tool(name, arguments, *, allowed_tools, path=None, loaded_skills=None, skill_snapshot=None, result_logs=None, task_context=None):
     """Validate a native JSON argument string, then dispatch only an allowed read-only function."""
     record = {"name": name, "arguments": arguments, "status": "error", "result": None}
     try:
@@ -245,7 +260,11 @@ def execute_tool(name, arguments, *, allowed_tools, path=None, loaded_skills=Non
         record["arguments"] = params
         entry = TOOL_REGISTRY[name]
         validated = entry["parameters"].model_validate(params)
-        if name == "load_skill":
+        if name == "set_result_presentation":
+            if result_logs is None or task_context is None:
+                raise ValueError("展示工具需要当前任务的执行记录和上下文")
+            result = entry["function"](**validated.model_dump(), logs=result_logs, context=task_context)
+        elif name == "load_skill":
             if loaded_skills is None or skill_snapshot is None:
                 raise ValueError("load_skill需要当前任务的加载状态和目录快照")
             result = entry["function"](**validated.model_dump(), loaded_skills=loaded_skills, snapshot=skill_snapshot)
@@ -260,6 +279,8 @@ def execute_tool(name, arguments, *, allowed_tools, path=None, loaded_skills=Non
         record.update(status="success", result=result)
     except Exception as exc:
         record["result"] = {"error": _error_message(exc)}
+        if name == "set_result_presentation":
+            record["result"].update(valid=False, code="invalid_presentation")
     return record
 
 
@@ -338,6 +359,9 @@ def run_agent(question, *, path=None, allowed_tools=None, max_rounds=10, max_too
     skill_snapshot = context["skill_snapshot"]
     catalog = context.setdefault("citation_catalog", [])
     context["pending_question"] = None
+    context.pop("presentation", None)
+    context["presentation_offset"] = len(logs)
+    context.setdefault("result_namespace", uuid4().hex[:16])
     initial_rounds, initial_calls = rounds, tool_count
     server_allowed = saved_tool_permissions(state)
     final_attempted = False
@@ -422,7 +446,7 @@ def run_agent(question, *, path=None, allowed_tools=None, max_rounds=10, max_too
                                       "status": "skipped", "result": {"error": "工具调用次数达到上限，此调用未执行"}}
                         else:
                             tool_count += 1
-                            record = execute_tool(call.function.name, call.function.arguments, allowed_tools=allowed, path=path, loaded_skills=loaded_skills, skill_snapshot=skill_snapshot)
+                            record = execute_tool(call.function.name, call.function.arguments, allowed_tools=allowed, path=path, loaded_skills=loaded_skills, skill_snapshot=skill_snapshot, result_logs=logs, task_context=context)
                         if record["status"] == "success":
                             number_sources(record["result"], catalog)
                             if call.function.name not in GENERAL_TOOLS:
@@ -433,9 +457,18 @@ def run_agent(question, *, path=None, allowed_tools=None, max_rounds=10, max_too
                             elif call.function.name == "analyze_temporary_nutrition":
                                 context["temporary_data"] = record["arguments"]
                         record.update(round=rounds, tool_call_id=call.id, loaded_skills=sorted(loaded_skills), available_tools=sorted(allowed))
+                        response_value = record["result"]
+                        if record["status"] == "success" and record["name"] in presentation_data.SUPPORTED:
+                            record["result_ref"] = f"r_{context['result_namespace']}_{len(logs)+1}"
+                            try:
+                                record["datasets"] = presentation_data.describe(record)
+                            except (ValueError, TypeError, KeyError) as exc:
+                                record["datasets"] = []
+                                record["presentation_warning"] = "结果适配不可用：" + _error_message(exc)
+                            response_value = {"result_ref": record["result_ref"], "datasets": record["datasets"], "result": record["result"]}
                         logs.append(record)
                         messages.append({"role": "tool", "tool_call_id": call.id,
-                                         "content": json.dumps(record["result"], ensure_ascii=False, allow_nan=False)})
+                                         "content": json.dumps(response_value, ensure_ascii=False, allow_nan=False)})
                         if on_tool:
                             on_tool(record)
                     if waiting:

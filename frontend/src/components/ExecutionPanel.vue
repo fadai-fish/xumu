@@ -17,6 +17,7 @@ const loads = computed(
 );
 const status = { success: "成功", error: "失败", skipped: "未执行" };
 const names = {
+  set_result_presentation: "设置分析结果展示",
   get_database_schema: "获取数据库Schema",
   execute_readonly_sql: "执行SQL查询",
   load_skill: "加载Skill",
@@ -67,6 +68,7 @@ const names = {
         v-for="(call, index) in task.tool_calls || []"
         :key="call.tool_call_id || index"
         class="execution-call"
+        :data-result-ref="call.result_ref"
       >
         <summary>
           <span class="trace-number">{{ index + 1 }}</span
@@ -85,6 +87,7 @@ const names = {
             >{{ status[call.status] || call.status }}</el-tag
           >
         </summary>
+        <p v-if="call.result_ref" class="small muted">结果引用：{{ call.result_ref }}</p>
         <h4>输入参数</h4>
         <pre>{{ JSON.stringify(call.arguments, null, 2) }}</pre>
         <h4>执行结果</h4>

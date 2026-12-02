@@ -70,6 +70,7 @@ python -m backend.stage51_check
 python -m backend.init_check
 python -m backend.sql_check
 python -m backend.skill_check
+python -m backend.presentation_check
 ```
 
 `stage51_check`只读核对当前库中的模拟种子，用户修改过种子会报告差异；增删改验证使用临时库。`init_check`使用自动清理的临时库验证完整命令、真实Embedding检索、重复执行与失败退出码，需要有效的Embedding配置。以上是验收脚本，不是部署初始化入口。
@@ -148,3 +149,12 @@ git archive --format=zip --output=xumu-source.zip HEAD README.md .env.example .g
 ```
 
 交付包不包含本地 `.env`、API密钥、`runtime/`、SQLite数据库、FAISS索引、已下载模型、依赖安装目录或旧升级包。接收方安装依赖、填写自己的服务配置，再执行唯一初始化命令即可重新生成数据库和索引。
+
+
+## 智能体动态展示（5.5）
+
+新建智能决策任务后，Agent可按实际需要调用 `set_result_presentation`，从本轮真实SQL或专业工具结果中选择指标卡片、表格、柱状图、折线图。支持同类结果合并、按业务键关联及双轴；每个问题最多4张卡片、1张表格、2张图。无需额外服务、依赖或数据库初始化，模型与业务工具预算保持不变。
+
+点击展示项的“数据来源与限制”可查看全部来源，并跳转右侧原始调用。未生成展示方案时只显示报告，不套用专业固定图表。用户补充后旧方案失效；历史方案直接由保存的配置和工具结果恢复，不重新执行SQL或模型。5.5以前的历史任务正常显示原报告与执行轨迹，不补造图表。
+
+`python -m backend.presentation_check` 使用临时库验证引用、合并、单位、业务限制及历史恢复；其中协议替身仅用于确定性的任务生命周期测试，不代表真实模型验收。实际参数协议、真实模型记录及浏览器截图见 [5.5动态展示验收](docs/验收/5.5动态展示验收.md)。

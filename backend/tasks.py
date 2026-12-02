@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
-from . import db
+from . import db, presentation
 from .skill_loader import discover_skills, catalog_metadata, LEGACY_NOTICE
 from .schemas import DecisionCreate, DecisionReply, SHANGHAI
 
@@ -81,10 +81,16 @@ def task_detail(task_id, path=None):
     context = task["context"]
     runtime = context.get("runtime", {})
     logs = [public_tool_record(record) for record in task["tool_calls"]]
+    view, view_error = None, None
+    try:
+        view = presentation.restore(context, task["tool_calls"])
+    except (ValueError, KeyError, TypeError) as exc:
+        view_error = "保存的展示方案无法恢复：" + str(exc)
     return {key: task[key] for key in ("id", "title", "status", "created_at", "updated_at", "report", "citations", "loaded_skills")} | {
         "question": context.get("original_question"), "user_inputs": context.get("user_inputs", []),
         "context": {key: context[key] for key in BUSINESS_CONTEXT if key in context},
         "pending_question": context.get("pending_question"), "tool_calls": logs,
+        "presentation": view, "presentation_error": view_error,
         "skill_catalog": catalog_metadata(context["skill_snapshot"]) if context.get("skill_snapshot", {}).get("format") == 1 else [],
         "skill_errors": context.get("skill_snapshot", {}).get("errors", []),
         "compatibility_note": LEGACY_NOTICE if task["status"] in ("running", "waiting_input") and context.get("skill_snapshot", {}).get("format") != 1 else None,
@@ -134,6 +140,8 @@ def _execute(task_id, text, patch, path, options):
                                                    "tool_call_offset": len(task["tool_calls"])})
     context["pending_question"] = None
     context["limited_conclusion"] = False
+    context.pop("presentation", None)
+    context["presentation_offset"] = len(task["tool_calls"])
     runtime = context.get("runtime", {})
     state = {"messages": task["messages"], "loaded_skills": task["loaded_skills"], "logs": task["tool_calls"],
              "round_tools": runtime.get("round_tools", []), "rounds": runtime.get("rounds", 0),
