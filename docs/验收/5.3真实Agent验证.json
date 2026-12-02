@@ -1,0 +1,4447 @@
+{
+  "stage": "5.3",
+  "verification_date": "2026-12-02",
+  "model": "gpt-5.6-sol",
+  "environment": "正式库只读备份到隔离临时库；真实调用现有模型、专业工具及RAG；临时Skill根目录为正式四份Skill的副本，未更改正式业务数据或增加正式Skill。",
+  "architecture": {
+    "discovery": "新任务扫描一级目录，安全解析三个YAML字段；context.skill_snapshot保存元数据、SHA-256及校验错误，初始消息不含正文。",
+    "permissions": "每轮可用工具为注册表和服务端任务白名单的交集，与Skill集合无关；沿用Pydantic、SQL安全机制及10轮/28次上限。",
+    "resume": "正文保留在原tool messages；重复加载仅返回状态。未加载文件变化报错，已加载正文沿用原记录。",
+    "legacy": "旧版报告和轨迹不修改；无目录快照的旧版waiting_input任务拒绝续跑并提示新建，拒绝发生在状态写入前。"
+  },
+  "verification": {
+    "automated": {
+      "smoke_check": "PASS",
+      "tools_check": "PASS",
+      "stage51_check": "PASS",
+      "init_check": "PASS",
+      "sql_check": "PASS",
+      "skill_check": "PASS"
+    },
+    "init_check": "真实Embedding索引8分块、1024维，RAG命中K04/K03等；重复初始化及失败处理通过。",
+    "skill_check": "临时Skill/数据库验证新增、描述修改、删除、同领域及跨领域、元数据渐进披露、指纹变化、重复加载、未知名称、目录不一致、重复名称/键、空正文/描述、非法/深层YAML、越界符号链接、大小和目录上限、工具解耦、任务恢复与旧任务不变。协议替身仅用于确定性持久化测试，不作为下方真实模型验收。",
+    "frontend": "最终pnpm build通过，仅现有大包体积提示；Chrome在1440×900及1920×1080查看真实已保存任务，动态名称/描述/指纹、加载顺序、首轮专业权限、旧版报告与轨迹正常，无页面异常。",
+    "real_trace_checks": "五个案例最终completed，无预算耗尽；初始模型仅收到目录元数据；各轮工具白名单不随Skill加载变化；两个恢复案例的task_id、消息前缀、原日志及目录快照保留，正文每Skill仅注入一次。"
+  },
+  "coverage": {
+    "simple_query": "case1，无Skill，仅Schema及SQL",
+    "professional_analysis": "case2，自主加载nutrition",
+    "multiple_and_intermediate": "case3，第2轮生产比较后，第3轮加载nutrition/environment，专业工具与加载可在同轮执行",
+    "new_skill_without_source_change": "case4，同一进程导入代码后向临时固定根目录新增record_completeness，模型从最新任务目录发现并选用；同领域nutrition与record_completeness一起加载",
+    "resume_after_removal": "case4，临时Skill删除后继续原任务，沿用持久化正文完成；case5，普通营养追问补充后继续同一任务"
+  },
+  "fixes": [
+    "移除固定Skill注册字典、四名称参数枚举及按加载集合授权专业工具的逻辑。",
+    "避免恢复时重新发现目录和替换系统消息；为未加载内容加入指纹校验。",
+    "安全YAML解析额外拒绝重复键、锚点及别名，隔离深层YAML异常，非法条目不阻塞其他有效Skill。",
+    "修正任意动态名称重复显示，并允许长名称换行。"
+  ],
+  "limitations": [
+    "新增/修改/删除只对新任务目录生效；已加载任务正文不做热替换。",
+    "旧版未完成任务须新建，不自动迁移授权。",
+    "安全句柄读取支持macOS/Linux，原生Windows请使用WSL；没有声称在Windows原生环境验收。",
+    "真实模型可自主改变工具顺序；未实现5.4专业Skill扩展、评分、自进化或Skill管理页面。"
+  ],
+  "cases": [
+    {
+      "case": 1,
+      "question": "截至业务截止日，列出体重最高的三个育肥猪群编号、体重和当前猪舍，只需查询结果。",
+      "task_id": "cbed5b42229840cbaad85db2436b9020",
+      "status": "completed",
+      "limited_conclusion": false,
+      "error": null,
+      "user_inputs": [
+        {
+          "text": "截至业务截止日，列出体重最高的三个育肥猪群编号、体重和当前猪舍，只需查询结果。",
+          "context": {},
+          "tool_call_offset": 0
+        }
+      ],
+      "skill_snapshot": {
+        "format": 1,
+        "skills": [
+          {
+            "name": "breeding",
+            "description": "按相同胎次比较指定种母猪的繁殖表型、有效记录数量与缺失情况，支持选种复核。",
+            "domain": "breeding",
+            "sha256": "f5c105b57f53c9760245301a62f3e4468f881b2100619fd659e4a5e0649e8212"
+          },
+          {
+            "name": "environment",
+            "description": "分析猪舍温湿度及气体记录、时间趋势和适用参考范围，核实历史归属与管理场景。",
+            "domain": "environment",
+            "sha256": "e973258b03e33003fade5ede8be08dbb9880f762e0e6fa6aa0d83d143e23a3dd"
+          },
+          {
+            "name": "nutrition",
+            "description": "分析猪群或临时日粮数据的采食与营养摄入，比较适用参考目标并说明数据缺口。",
+            "domain": "nutrition",
+            "sha256": "73c982fc0e87f4a4d203a5b0e78d96f8ad68b98e90a31fdfe8b67727f88ba553"
+          },
+          {
+            "name": "production",
+            "description": "分析猪群生长、耗料和料肉比，对比相邻周期并按明确目标体重估算出栏时间。",
+            "domain": "production",
+            "sha256": "3018a7cc909ffb4aa7f52f9a39a289c4528aa18489009f70376b2acb2c90aecf"
+          }
+        ],
+        "errors": []
+      },
+      "loaded_skills": [],
+      "load_order": [],
+      "turns": [
+        {
+          "id": "cbed5b42229840cbaad85db2436b9020",
+          "status": "completed",
+          "created_at": "2026-12-02T22:42:38+08:00",
+          "updated_at": "2026-12-02T22:42:49+08:00",
+          "pending_question": null,
+          "report": "| 猪群编号 | 平均体重（kg/头） | 当前猪舍 |\n|---|---:|---|\n| PG-003 | 104.31 | A04 |\n| PG-005 | 93.29 | A04 |\n| PG-004 | 92.33 | A03 |"
+        }
+      ],
+      "round_tools": [
+        {
+          "round": 1,
+          "available_tools": [
+            "analyze_environment",
+            "analyze_growth",
+            "analyze_nutrition",
+            "analyze_temporary_nutrition",
+            "ask_user",
+            "compare_growth_periods",
+            "compare_reproduction",
+            "estimate_market_days",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [],
+          "final_only": false
+        },
+        {
+          "round": 2,
+          "available_tools": [
+            "analyze_environment",
+            "analyze_growth",
+            "analyze_nutrition",
+            "analyze_temporary_nutrition",
+            "ask_user",
+            "compare_growth_periods",
+            "compare_reproduction",
+            "estimate_market_days",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [],
+          "final_only": false
+        },
+        {
+          "round": 3,
+          "available_tools": [
+            "analyze_environment",
+            "analyze_growth",
+            "analyze_nutrition",
+            "analyze_temporary_nutrition",
+            "ask_user",
+            "compare_growth_periods",
+            "compare_reproduction",
+            "estimate_market_days",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [],
+          "final_only": false
+        }
+      ],
+      "tool_calls": [
+        {
+          "tool_call_id": "call_e69bc91a8a6946949b773c0255d34202",
+          "round": 1,
+          "name": "get_database_schema",
+          "arguments": {},
+          "status": "success",
+          "result_omitted": "仅省略重复Schema正文；实际返回8张业务表、61个字段与25项指标，完整定义在semantic_schema.yaml。"
+        },
+        {
+          "tool_call_id": "call_f3fe4b4162a946738ed22acc72c52b4b",
+          "round": 2,
+          "name": "execute_readonly_sql",
+          "arguments": {
+            "sql": "SELECT batch_id AS 猪群编号, avg_weight_kg AS 体重_kg每头, house_id AS 当前猪舍\nFROM pig_batches\nWHERE growth_stage = 'fattening'\n  AND as_of_date = '2026-08-15'\nORDER BY avg_weight_kg DESC, batch_id ASC\nLIMIT 3;"
+          },
+          "status": "success",
+          "result": {
+            "sql": "SELECT batch_id AS 猪群编号, avg_weight_kg AS 体重_kg每头, house_id AS 当前猪舍\nFROM pig_batches\nWHERE growth_stage = 'fattening'\n  AND as_of_date = '2026-08-15'\nORDER BY avg_weight_kg DESC, batch_id ASC\nLIMIT 3;",
+            "columns": [
+              "猪群编号",
+              "体重_kg每头",
+              "当前猪舍"
+            ],
+            "rows": [
+              [
+                "PG-003",
+                104.31,
+                "A04"
+              ],
+              [
+                "PG-005",
+                93.29,
+                "A04"
+              ],
+              [
+                "PG-004",
+                92.33,
+                "A03"
+              ]
+            ],
+            "row_count": 3,
+            "truncated": false,
+            "truncation_reason": null,
+            "elapsed_ms": 0.82
+          }
+        }
+      ],
+      "citations": []
+    },
+    {
+      "case": 2,
+      "question": "分析PG-001在2026年8月9日至15日的营养摄入情况，评价适用参考目标并提出有依据的核查建议。",
+      "task_id": "036bca74299b4651b5c11c8879e42f79",
+      "status": "completed",
+      "limited_conclusion": false,
+      "error": null,
+      "user_inputs": [
+        {
+          "text": "分析PG-001在2026年8月9日至15日的营养摄入情况，评价适用参考目标并提出有依据的核查建议。",
+          "context": {},
+          "tool_call_offset": 0
+        }
+      ],
+      "skill_snapshot": {
+        "format": 1,
+        "skills": [
+          {
+            "name": "breeding",
+            "description": "按相同胎次比较指定种母猪的繁殖表型、有效记录数量与缺失情况，支持选种复核。",
+            "domain": "breeding",
+            "sha256": "f5c105b57f53c9760245301a62f3e4468f881b2100619fd659e4a5e0649e8212"
+          },
+          {
+            "name": "environment",
+            "description": "分析猪舍温湿度及气体记录、时间趋势和适用参考范围，核实历史归属与管理场景。",
+            "domain": "environment",
+            "sha256": "e973258b03e33003fade5ede8be08dbb9880f762e0e6fa6aa0d83d143e23a3dd"
+          },
+          {
+            "name": "nutrition",
+            "description": "分析猪群或临时日粮数据的采食与营养摄入，比较适用参考目标并说明数据缺口。",
+            "domain": "nutrition",
+            "sha256": "73c982fc0e87f4a4d203a5b0e78d96f8ad68b98e90a31fdfe8b67727f88ba553"
+          },
+          {
+            "name": "production",
+            "description": "分析猪群生长、耗料和料肉比，对比相邻周期并按明确目标体重估算出栏时间。",
+            "domain": "production",
+            "sha256": "3018a7cc909ffb4aa7f52f9a39a289c4528aa18489009f70376b2acb2c90aecf"
+          }
+        ],
+        "errors": []
+      },
+      "loaded_skills": [
+        "nutrition"
+      ],
+      "load_order": [
+        "nutrition"
+      ],
+      "turns": [
+        {
+          "id": "036bca74299b4651b5c11c8879e42f79",
+          "status": "completed",
+          "created_at": "2026-12-02T22:42:43+08:00",
+          "updated_at": "2026-12-02T22:43:02+08:00",
+          "pending_question": null,
+          "report": "**关键结论** PG-001在2026年8月9—15日7天记录完整，日均采食量2.10 kg/头，且由2.30降至2.00 kg/头。日粮粗蛋白13.0%，低于其育肥阶段、期末70.15 kg所匹配的14.0%参考目标；消化能缺失，无法与13.02 MJ/kg目标比较。[1][2]\n\n**处理建议** ①复核配方、投料单及原料化验，确认粗蛋白偏低是设计值还是配制偏差；同步检查混合均匀性。②补测日粮消化能，避免仅提高蛋白而忽略能量平衡。③核对总赖氨酸检测与配方记录；当前0.70%没有同口径适用目标，不能改用SID赖氨酸直接判断。[5]\n\n**异常与可能原因** 采食量连续下降值得优先核查料槽供料、饲料霉变或适口性、饮水和猪只健康；同时调取A01同期温湿度与通风记录，高温可能抑制采食，但现有营养记录不能证明因果。[6]\n\n**必要限制** 参考值属于指南目标而非法规强制限值；缺少消化能实测及同期环境、健康数据，尚不能评价日粮整体营养是否充足。"
+        }
+      ],
+      "round_tools": [
+        {
+          "round": 1,
+          "available_tools": [
+            "analyze_environment",
+            "analyze_growth",
+            "analyze_nutrition",
+            "analyze_temporary_nutrition",
+            "ask_user",
+            "compare_growth_periods",
+            "compare_reproduction",
+            "estimate_market_days",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [],
+          "final_only": false
+        },
+        {
+          "round": 2,
+          "available_tools": [
+            "analyze_environment",
+            "analyze_growth",
+            "analyze_nutrition",
+            "analyze_temporary_nutrition",
+            "ask_user",
+            "compare_growth_periods",
+            "compare_reproduction",
+            "estimate_market_days",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "nutrition"
+          ],
+          "final_only": false
+        },
+        {
+          "round": 3,
+          "available_tools": [
+            "analyze_environment",
+            "analyze_growth",
+            "analyze_nutrition",
+            "analyze_temporary_nutrition",
+            "ask_user",
+            "compare_growth_periods",
+            "compare_reproduction",
+            "estimate_market_days",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "nutrition"
+          ],
+          "final_only": false
+        },
+        {
+          "round": 4,
+          "available_tools": [
+            "analyze_environment",
+            "analyze_growth",
+            "analyze_nutrition",
+            "analyze_temporary_nutrition",
+            "ask_user",
+            "compare_growth_periods",
+            "compare_reproduction",
+            "estimate_market_days",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "nutrition"
+          ],
+          "final_only": false
+        }
+      ],
+      "tool_calls": [
+        {
+          "tool_call_id": "call_0478c552a47345989910ecbc2410e383",
+          "round": 1,
+          "name": "find_objects",
+          "arguments": {
+            "keyword": "PG-001",
+            "object_type": "batch"
+          },
+          "status": "success",
+          "result": [
+            {
+              "object_type": "batch",
+              "details": {
+                "batch_id": "PG-001",
+                "name": "夏季育肥一批",
+                "breed": "杜长大",
+                "growth_stage": "fattening",
+                "count": 120,
+                "age_days": 130,
+                "avg_weight_kg": 70.15,
+                "house_id": "A01",
+                "entry_date": "2026-07-01",
+                "as_of_date": "2026-08-15"
+              }
+            }
+          ]
+        },
+        {
+          "tool_call_id": "call_42033f225e4c43bda835965ab5371387",
+          "round": 1,
+          "name": "load_skill",
+          "arguments": {
+            "name": "nutrition"
+          },
+          "status": "success",
+          "result": {
+            "name": "nutrition",
+            "description": "分析猪群或临时日粮数据的采食与营养摄入，比较适用参考目标并说明数据缺口。",
+            "domain": "nutrition",
+            "sha256": "73c982fc0e87f4a4d203a5b0e78d96f8ad68b98e90a31fdfe8b67727f88ba553",
+            "already_loaded": false,
+            "message": "已加载过程性业务知识；仅指导分析，不授予工具权限，不执行正文中的代码。"
+          }
+        },
+        {
+          "tool_call_id": "call_9552ae73e723477a80dd55cfe676d8c5",
+          "round": 2,
+          "name": "analyze_nutrition",
+          "arguments": {
+            "batch_id": "PG-001",
+            "start": "2026-08-09",
+            "end": "2026-08-15"
+          },
+          "status": "success",
+          "result": {
+            "record_count": 7,
+            "metrics": {
+              "feed_kg_per_head_day": {
+                "mean": 2.1,
+                "min": 2.0,
+                "max": 2.3,
+                "count": 7,
+                "unit": "kg/头/天"
+              },
+              "crude_protein_pct": {
+                "mean": 13.0,
+                "min": 13.0,
+                "max": 13.0,
+                "count": 7,
+                "unit": "%"
+              },
+              "total_lysine_pct": {
+                "mean": 0.7,
+                "min": 0.7,
+                "max": 0.7,
+                "count": 7,
+                "unit": "%"
+              },
+              "digestible_energy_mj_kg": {
+                "mean": null,
+                "min": null,
+                "max": null,
+                "count": 0,
+                "unit": "MJ/kg"
+              },
+              "crude_protein_g_head_day": {
+                "mean": 273.0,
+                "min": 260.0,
+                "max": 299.0,
+                "count": 7,
+                "unit": "g/头/天"
+              },
+              "total_lysine_g_head_day": {
+                "mean": 14.7,
+                "min": 14.0,
+                "max": 16.099999999999998,
+                "count": 7,
+                "unit": "g/头/天"
+              },
+              "digestible_energy_mj_head_day": {
+                "mean": null,
+                "min": null,
+                "max": null,
+                "count": 0,
+                "unit": "MJ/头/天"
+              }
+            },
+            "daily": [
+              {
+                "record_id": "F008",
+                "batch_id": "PG-001",
+                "date": "2026-08-09",
+                "count": 120,
+                "feed_kg_per_head_day": 2.3,
+                "total_feed_kg": 276.0,
+                "crude_protein_pct": 13.0,
+                "total_lysine_pct": 0.7,
+                "digestible_energy_mj_kg": null,
+                "crude_protein_g_head_day": 299.0,
+                "total_lysine_g_head_day": 16.099999999999998,
+                "digestible_energy_mj_head_day": null
+              },
+              {
+                "record_id": "F009",
+                "batch_id": "PG-001",
+                "date": "2026-08-10",
+                "count": 120,
+                "feed_kg_per_head_day": 2.2,
+                "total_feed_kg": 264.0,
+                "crude_protein_pct": 13.0,
+                "total_lysine_pct": 0.7,
+                "digestible_energy_mj_kg": null,
+                "crude_protein_g_head_day": 286.0,
+                "total_lysine_g_head_day": 15.4,
+                "digestible_energy_mj_head_day": null
+              },
+              {
+                "record_id": "F010",
+                "batch_id": "PG-001",
+                "date": "2026-08-11",
+                "count": 120,
+                "feed_kg_per_head_day": 2.1,
+                "total_feed_kg": 252.0,
+                "crude_protein_pct": 13.0,
+                "total_lysine_pct": 0.7,
+                "digestible_energy_mj_kg": null,
+                "crude_protein_g_head_day": 273.0,
+                "total_lysine_g_head_day": 14.7,
+                "digestible_energy_mj_head_day": null
+              },
+              {
+                "record_id": "F011",
+                "batch_id": "PG-001",
+                "date": "2026-08-12",
+                "count": 120,
+                "feed_kg_per_head_day": 2.1,
+                "total_feed_kg": 252.0,
+                "crude_protein_pct": 13.0,
+                "total_lysine_pct": 0.7,
+                "digestible_energy_mj_kg": null,
+                "crude_protein_g_head_day": 273.0,
+                "total_lysine_g_head_day": 14.7,
+                "digestible_energy_mj_head_day": null
+              },
+              {
+                "record_id": "F012",
+                "batch_id": "PG-001",
+                "date": "2026-08-13",
+                "count": 120,
+                "feed_kg_per_head_day": 2.0,
+                "total_feed_kg": 240.0,
+                "crude_protein_pct": 13.0,
+                "total_lysine_pct": 0.7,
+                "digestible_energy_mj_kg": null,
+                "crude_protein_g_head_day": 260.0,
+                "total_lysine_g_head_day": 14.0,
+                "digestible_energy_mj_head_day": null
+              },
+              {
+                "record_id": "F013",
+                "batch_id": "PG-001",
+                "date": "2026-08-14",
+                "count": 120,
+                "feed_kg_per_head_day": 2.0,
+                "total_feed_kg": 240.0,
+                "crude_protein_pct": 13.0,
+                "total_lysine_pct": 0.7,
+                "digestible_energy_mj_kg": null,
+                "crude_protein_g_head_day": 260.0,
+                "total_lysine_g_head_day": 14.0,
+                "digestible_energy_mj_head_day": null
+              },
+              {
+                "record_id": "F014",
+                "batch_id": "PG-001",
+                "date": "2026-08-15",
+                "count": 120,
+                "feed_kg_per_head_day": 2.0,
+                "total_feed_kg": 240.0,
+                "crude_protein_pct": 13.0,
+                "total_lysine_pct": 0.7,
+                "digestible_energy_mj_kg": null,
+                "crude_protein_g_head_day": 260.0,
+                "total_lysine_g_head_day": 14.0,
+                "digestible_energy_mj_head_day": null
+              }
+            ],
+            "observed_total_feed_kg": 1764.0,
+            "comparisons": {
+              "crude_protein_pct": {
+                "actual_mean": 13.0,
+                "unit": "%",
+                "reference": {
+                  "status": "matched",
+                  "message": "找到适用参考值。",
+                  "matches": [
+                    {
+                      "standard_id": "REF-N02",
+                      "domain": "nutrition",
+                      "metric": "crude_protein_pct",
+                      "unit": "%",
+                      "lower": 14.0,
+                      "upper": 14.0,
+                      "stage": "fattening",
+                      "weight_min_kg": 60.0,
+                      "weight_max_kg": 80.0,
+                      "weight_min_inclusive": 1,
+                      "weight_max_inclusive": 1,
+                      "conditions": "60≤体重≤80；饲料质量百分比；参考目标而非最低限值",
+                      "source_id": "K01",
+                      "source_url": "https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html",
+                      "locator": "第1项",
+                      "reference_type": "guidance",
+                      "status": "active",
+                      "citation_id": 1,
+                      "citation_label": "[1]"
+                    }
+                  ],
+                  "missing_conditions": [],
+                  "note": "指南参考目标或最适范围，不是法规强制合规限值。"
+                },
+                "judgment": "below_reference",
+                "lower": 14.0,
+                "upper": 14.0,
+                "below_count": 7,
+                "above_count": 0,
+                "valid_count": 7,
+                "target": 14.0,
+                "difference": -1.0,
+                "difference_unit": "百分点"
+              },
+              "total_lysine_pct": {
+                "actual_mean": 0.7,
+                "unit": "%",
+                "reference": {
+                  "status": "no_match",
+                  "message": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。",
+                  "matches": [],
+                  "missing_conditions": [],
+                  "note": "指南参考目标或最适范围，不是法规强制合规限值。"
+                },
+                "judgment": "not_evaluated",
+                "reason": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。"
+              },
+              "digestible_energy_mj_kg": {
+                "actual_mean": null,
+                "unit": "MJ/kg",
+                "reference": {
+                  "status": "matched",
+                  "message": "找到适用参考值。",
+                  "matches": [
+                    {
+                      "standard_id": "REF-N03",
+                      "domain": "nutrition",
+                      "metric": "digestible_energy_mj_kg",
+                      "unit": "MJ/kg",
+                      "lower": 13.02,
+                      "upper": 13.02,
+                      "stage": "fattening",
+                      "weight_min_kg": 60.0,
+                      "weight_max_kg": 80.0,
+                      "weight_min_inclusive": 1,
+                      "weight_max_inclusive": 1,
+                      "conditions": "60≤体重≤80；消化能口径；无输入不评价",
+                      "source_id": "K01",
+                      "source_url": "https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html",
+                      "locator": "第1项",
+                      "reference_type": "guidance",
+                      "status": "active",
+                      "citation_id": 2,
+                      "citation_label": "[2]"
+                    }
+                  ],
+                  "missing_conditions": [],
+                  "note": "指南参考目标或最适范围，不是法规强制合规限值。"
+                },
+                "judgment": "not_evaluated",
+                "reason": "缺少实际指标数据，不能评价"
+              }
+            },
+            "missing_information": [
+              "digestible_energy_mj_kg"
+            ],
+            "limitations": [
+              "按有效日逐日计算摄入后取均值；浓度为有效日算术均值，各指标有效天数单独展示，缺值不当作0。",
+              "总赖氨酸仅与同口径标准比较，不与SID赖氨酸比较。",
+              "指南目标不是法规限值；可计算部分指标不代表日粮整体营养充分。",
+              "标准匹配使用分析期末有效体重和完整覆盖周期的历史阶段；单日与档案日期一致时可采用当日档案阶段。缺少依据时不推断，期末体重仅代表该时点。"
+            ],
+            "object": {
+              "batch_id": "PG-001",
+              "name": "夏季育肥一批",
+              "breed": "杜长大",
+              "growth_stage": "fattening",
+              "count": 120,
+              "age_days": 130,
+              "avg_weight_kg": 70.15,
+              "house_id": "A01",
+              "entry_date": "2026-07-01",
+              "as_of_date": "2026-08-15"
+            },
+            "period": {
+              "start": "2026-08-09",
+              "end": "2026-08-15"
+            },
+            "missing_dates": [],
+            "total_feed_kg": 1764.0,
+            "history": {
+              "covered": true,
+              "house_id": "A01",
+              "growth_stage": "fattening",
+              "cohort_id": "PG001-C1",
+              "cohort_conflict": false,
+              "records": [
+                {
+                  "record_id": "H001-0716",
+                  "batch_id": "PG-001",
+                  "house_id": "A01",
+                  "growth_stage": "fattening",
+                  "start_date": "2026-07-16",
+                  "end_date": "2026-08-15",
+                  "cohort_id": "PG001-C1"
+                }
+              ]
+            },
+            "reference_context": {
+              "stage": "fattening",
+              "weight_kg": 70.15,
+              "weight_date": "2026-08-15",
+              "stage_source": "batch_history_periods",
+              "weight_source": "growth_records"
+            }
+          }
+        },
+        {
+          "tool_call_id": "call_c9e57d6902d24602b1e0fe3972e8a210",
+          "round": 3,
+          "name": "search_knowledge",
+          "arguments": {
+            "domains": [
+              "nutrition"
+            ],
+            "query": "育肥猪日粮粗蛋白低于参考目标、采食量连续下降时，应如何核查配方、原料与混合均匀性，并补齐消化能检测？",
+            "top_k": 5
+          },
+          "status": "success",
+          "result": [
+            {
+              "chunk_id": 1,
+              "document_id": "K01",
+              "content": "# 上海市农业农村委员会｜如何确定饲料营养水平和日采食量？\n\n资料编号：K01\n领域：nutrition\n发布日期：2024-02-20\n来源网址：https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n按体重阶段确定饲料营养水平。25～60 kg阶段粗蛋白参考16%；60～80 kg阶段粗蛋白参考14%。后者消化能参考13.02 MJ/kg。该问答还提供按体重估算采食量的方法，并提示季节调整。以上为该指南的参考值，不是国家标准条款；实际日粮需考虑能量、氨基酸及饲养条件。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+              "location": "全文",
+              "source_id": "K01",
+              "title": "上海市农业农村委员会｜如何确定饲料营养水平和日采食量？",
+              "source_url": "https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html",
+              "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+              "domains": [
+                "nutrition"
+              ],
+              "score": 0.612959086894989,
+              "citation_id": 3,
+              "citation_label": "[3]"
+            },
+            {
+              "chunk_id": 7,
+              "document_id": "K07",
+              "content": "# University of Minnesota Extension｜Formulating farm-specific swine diets\n\n资料编号：K07\n领域：production,nutrition\n发布日期：网页未标日期\n来源网址：https://extension.umn.edu/agriculture/animals-and-livestock/swine/formulating-farm-specific-swine-diets\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n生长和采食记录用于调整饲喂管理；群体日增重计算应考虑总增重与猪日数，平均日采食量可由总耗料除以猪日数取得。固定存栏且无进出时，可用首末平均体重差除以天数简化。料肉比按同周期耗料和总增重计算；出栏时间线性估算是本系统测试假设，不是文献预测模型。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+              "location": "全文",
+              "source_id": "K07",
+              "title": "University of Minnesota Extension｜Formulating farm-specific swine diets",
+              "source_url": "https://extension.umn.edu/agriculture/animals-and-livestock/swine/formulating-farm-specific-swine-diets",
+              "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+              "domains": [
+                "production",
+                "nutrition"
+              ],
+              "score": 0.6028763651847839,
+              "citation_id": 4,
+              "citation_label": "[4]"
+            },
+            {
+              "chunk_id": 2,
+              "document_id": "K02",
+              "content": "# Kansas State University｜Estimating nutrient requirements\n\n资料编号：K02\n领域：nutrition\n发布日期：网页未标日期\n来源网址：https://www.asi.k-state.edu/extension/swine/swinenutritionguide/general_nutrition_principles/estimatingnutrientrequirements.html\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n生长育肥猪营养需求受遗传、采食、生长和健康条件影响。赖氨酸常作为氨基酸需求的参考；可结合采食量与生长速度估计需求。标准回肠可消化赖氨酸（SID）不同于总赖氨酸，不能直接互比。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+              "location": "全文",
+              "source_id": "K02",
+              "title": "Kansas State University｜Estimating nutrient requirements",
+              "source_url": "https://www.asi.k-state.edu/extension/swine/swinenutritionguide/general_nutrition_principles/estimatingnutrientrequirements.html",
+              "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+              "domains": [
+                "nutrition"
+              ],
+              "score": 0.5288675427436829,
+              "citation_id": 5,
+              "citation_label": "[5]"
+            },
+            {
+              "chunk_id": 4,
+              "document_id": "K04",
+              "content": "# University of Minnesota Extension｜Heat stress in swine affects production\n\n资料编号：K04\n领域：environment,production,nutrition\n发布日期：网页未标日期\n来源网址：https://extension.umn.edu/agriculture/animals-and-livestock/swine/heat-stress-in-swine-affects-production\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n较重的育肥猪和种猪对热环境较敏感；高温下猪可能通过减少摄食降低产热，持续热负荷可影响生产及繁殖表现。结合温度记录、饮水、通风与猪只状态进行排查；同期变化不能单独证明具体猪群的因果关系。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+              "location": "全文",
+              "source_id": "K04",
+              "title": "University of Minnesota Extension｜Heat stress in swine affects production",
+              "source_url": "https://extension.umn.edu/agriculture/animals-and-livestock/swine/heat-stress-in-swine-affects-production",
+              "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+              "domains": [
+                "environment",
+                "production",
+                "nutrition"
+              ],
+              "score": 0.45023229718208313,
+              "citation_id": 6,
+              "citation_label": "[6]"
+            }
+          ]
+        }
+      ],
+      "citations": [
+        {
+          "kind": "standard",
+          "standard_id": "REF-N02",
+          "title": "REF-N02 crude_protein_pct",
+          "content": "{\"conditions\": \"60≤体重≤80；饲料质量百分比；参考目标而非最低限值\", \"domain\": \"nutrition\", \"locator\": \"第1项\", \"lower\": 14.0, \"metric\": \"crude_protein_pct\", \"reference_type\": \"guidance\", \"source_id\": \"K01\", \"source_url\": \"https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html\", \"stage\": \"fattening\", \"standard_id\": \"REF-N02\", \"status\": \"active\", \"unit\": \"%\", \"upper\": 14.0, \"weight_max_inclusive\": 1, \"weight_max_kg\": 80.0, \"weight_min_inclusive\": 1, \"weight_min_kg\": 60.0}",
+          "source_url": "https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html",
+          "location": "第1项",
+          "source_id": "K01",
+          "source_note": "专业指南参考目标或最适范围，不是法规强制限值。",
+          "id": 1,
+          "label": "[1]"
+        },
+        {
+          "kind": "standard",
+          "standard_id": "REF-N03",
+          "title": "REF-N03 digestible_energy_mj_kg",
+          "content": "{\"conditions\": \"60≤体重≤80；消化能口径；无输入不评价\", \"domain\": \"nutrition\", \"locator\": \"第1项\", \"lower\": 13.02, \"metric\": \"digestible_energy_mj_kg\", \"reference_type\": \"guidance\", \"source_id\": \"K01\", \"source_url\": \"https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html\", \"stage\": \"fattening\", \"standard_id\": \"REF-N03\", \"status\": \"active\", \"unit\": \"MJ/kg\", \"upper\": 13.02, \"weight_max_inclusive\": 1, \"weight_max_kg\": 80.0, \"weight_min_inclusive\": 1, \"weight_min_kg\": 60.0}",
+          "source_url": "https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html",
+          "location": "第1项",
+          "source_id": "K01",
+          "source_note": "专业指南参考目标或最适范围，不是法规强制限值。",
+          "id": 2,
+          "label": "[2]"
+        },
+        {
+          "kind": "knowledge",
+          "chunk_id": 2,
+          "document_id": "K02",
+          "title": "Kansas State University｜Estimating nutrient requirements",
+          "content": "# Kansas State University｜Estimating nutrient requirements\n\n资料编号：K02\n领域：nutrition\n发布日期：网页未标日期\n来源网址：https://www.asi.k-state.edu/extension/swine/swinenutritionguide/general_nutrition_principles/estimatingnutrientrequirements.html\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n生长育肥猪营养需求受遗传、采食、生长和健康条件影响。赖氨酸常作为氨基酸需求的参考；可结合采食量与生长速度估计需求。标准回肠可消化赖氨酸（SID）不同于总赖氨酸，不能直接互比。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+          "source_url": "https://www.asi.k-state.edu/extension/swine/swinenutritionguide/general_nutrition_principles/estimatingnutrientrequirements.html",
+          "location": "全文",
+          "source_id": "K02",
+          "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+          "id": 5,
+          "label": "[5]"
+        },
+        {
+          "kind": "knowledge",
+          "chunk_id": 4,
+          "document_id": "K04",
+          "title": "University of Minnesota Extension｜Heat stress in swine affects production",
+          "content": "# University of Minnesota Extension｜Heat stress in swine affects production\n\n资料编号：K04\n领域：environment,production,nutrition\n发布日期：网页未标日期\n来源网址：https://extension.umn.edu/agriculture/animals-and-livestock/swine/heat-stress-in-swine-affects-production\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n较重的育肥猪和种猪对热环境较敏感；高温下猪可能通过减少摄食降低产热，持续热负荷可影响生产及繁殖表现。结合温度记录、饮水、通风与猪只状态进行排查；同期变化不能单独证明具体猪群的因果关系。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+          "source_url": "https://extension.umn.edu/agriculture/animals-and-livestock/swine/heat-stress-in-swine-affects-production",
+          "location": "全文",
+          "source_id": "K04",
+          "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+          "id": 6,
+          "label": "[6]"
+        }
+      ]
+    },
+    {
+      "case": 3,
+      "question": "比较PG-001在2026年8月1日至8日、8日至15日的生产表现，有明显下降时再结合同期营养和环境资料解释优先排查方向。",
+      "task_id": "30a86747453f4640840c06236e78ca13",
+      "status": "completed",
+      "limited_conclusion": false,
+      "error": null,
+      "user_inputs": [
+        {
+          "text": "比较PG-001在2026年8月1日至8日、8日至15日的生产表现，有明显下降时再结合同期营养和环境资料解释优先排查方向。",
+          "context": {},
+          "tool_call_offset": 0
+        }
+      ],
+      "skill_snapshot": {
+        "format": 1,
+        "skills": [
+          {
+            "name": "breeding",
+            "description": "按相同胎次比较指定种母猪的繁殖表型、有效记录数量与缺失情况，支持选种复核。",
+            "domain": "breeding",
+            "sha256": "f5c105b57f53c9760245301a62f3e4468f881b2100619fd659e4a5e0649e8212"
+          },
+          {
+            "name": "environment",
+            "description": "分析猪舍温湿度及气体记录、时间趋势和适用参考范围，核实历史归属与管理场景。",
+            "domain": "environment",
+            "sha256": "e973258b03e33003fade5ede8be08dbb9880f762e0e6fa6aa0d83d143e23a3dd"
+          },
+          {
+            "name": "nutrition",
+            "description": "分析猪群或临时日粮数据的采食与营养摄入，比较适用参考目标并说明数据缺口。",
+            "domain": "nutrition",
+            "sha256": "73c982fc0e87f4a4d203a5b0e78d96f8ad68b98e90a31fdfe8b67727f88ba553"
+          },
+          {
+            "name": "production",
+            "description": "分析猪群生长、耗料和料肉比，对比相邻周期并按明确目标体重估算出栏时间。",
+            "domain": "production",
+            "sha256": "3018a7cc909ffb4aa7f52f9a39a289c4528aa18489009f70376b2acb2c90aecf"
+          }
+        ],
+        "errors": []
+      },
+      "loaded_skills": [
+        "environment",
+        "nutrition",
+        "production"
+      ],
+      "load_order": [
+        "production",
+        "nutrition",
+        "environment"
+      ],
+      "turns": [
+        {
+          "id": "30a86747453f4640840c06236e78ca13",
+          "status": "completed",
+          "created_at": "2026-12-02T22:42:45+08:00",
+          "updated_at": "2026-12-02T22:43:24+08:00",
+          "pending_question": null,
+          "report": "**关键结论** PG-001后期生产表现明显下降：日增重由0.82降至0.63 kg/头/天，下降23.2%；料肉比恶化13.9%。同期群体固定、饲喂记录完整，比较结果可信。\n\n**处理建议** ①优先检查A01机械通风、降温设备、饮水流量及水温，并将主要饲喂安排到较凉时段；后期温湿度同步明显升高，高温可能通过抑制采食影响生长[3][4]。②核查料槽供料、饲料霉变或结块及猪群健康，因为日采食量同期下降12.5%。③复核日粮配方和化验值，尤其补测消化能，并评估低采食条件下营养密度是否足够。\n\n**异常与可能原因** 环境是首要排查方向：后期舍温、湿度及气体指标均较前期升高，且与采食和增重下降同步。营养方面，两期粗蛋白均为13%，低于60～80 kg育肥猪14%的指南参考目标[1][7]；但配方浓度前后未变，更像持续性限制，不能单独解释后期突降。\n\n**必要限制** 环境每天仅有两个采样点，不能代表全天峰值或持续暴露；且未确认是否属于“高温天气管理场景”，故未作正式范围判定。消化能缺失，总赖氨酸无同口径适用参考值；上述同期变化仅提示优先排查顺序，不能确认因果。"
+        }
+      ],
+      "round_tools": [
+        {
+          "round": 1,
+          "available_tools": [
+            "analyze_environment",
+            "analyze_growth",
+            "analyze_nutrition",
+            "analyze_temporary_nutrition",
+            "ask_user",
+            "compare_growth_periods",
+            "compare_reproduction",
+            "estimate_market_days",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [],
+          "final_only": false
+        },
+        {
+          "round": 2,
+          "available_tools": [
+            "analyze_environment",
+            "analyze_growth",
+            "analyze_nutrition",
+            "analyze_temporary_nutrition",
+            "ask_user",
+            "compare_growth_periods",
+            "compare_reproduction",
+            "estimate_market_days",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "production"
+          ],
+          "final_only": false
+        },
+        {
+          "round": 3,
+          "available_tools": [
+            "analyze_environment",
+            "analyze_growth",
+            "analyze_nutrition",
+            "analyze_temporary_nutrition",
+            "ask_user",
+            "compare_growth_periods",
+            "compare_reproduction",
+            "estimate_market_days",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "production"
+          ],
+          "final_only": false
+        },
+        {
+          "round": 4,
+          "available_tools": [
+            "analyze_environment",
+            "analyze_growth",
+            "analyze_nutrition",
+            "analyze_temporary_nutrition",
+            "ask_user",
+            "compare_growth_periods",
+            "compare_reproduction",
+            "estimate_market_days",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "environment",
+            "nutrition",
+            "production"
+          ],
+          "final_only": false
+        },
+        {
+          "round": 5,
+          "available_tools": [
+            "analyze_environment",
+            "analyze_growth",
+            "analyze_nutrition",
+            "analyze_temporary_nutrition",
+            "ask_user",
+            "compare_growth_periods",
+            "compare_reproduction",
+            "estimate_market_days",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "environment",
+            "nutrition",
+            "production"
+          ],
+          "final_only": false
+        }
+      ],
+      "tool_calls": [
+        {
+          "tool_call_id": "call_c094dc5c361f4ce7aa4dd5d7ff1e6354",
+          "round": 1,
+          "name": "find_objects",
+          "arguments": {
+            "keyword": "PG-001",
+            "object_type": "batch"
+          },
+          "status": "success",
+          "result": [
+            {
+              "object_type": "batch",
+              "details": {
+                "batch_id": "PG-001",
+                "name": "夏季育肥一批",
+                "breed": "杜长大",
+                "growth_stage": "fattening",
+                "count": 120,
+                "age_days": 130,
+                "avg_weight_kg": 70.15,
+                "house_id": "A01",
+                "entry_date": "2026-07-01",
+                "as_of_date": "2026-08-15"
+              }
+            }
+          ]
+        },
+        {
+          "tool_call_id": "call_2104682239d74ad2a741a0701a2bcad1",
+          "round": 1,
+          "name": "get_object_details",
+          "arguments": {
+            "identifier": "PG-001",
+            "object_type": "batch"
+          },
+          "status": "success",
+          "result": {
+            "object_type": "batch",
+            "details": {
+              "batch_id": "PG-001",
+              "name": "夏季育肥一批",
+              "breed": "杜长大",
+              "growth_stage": "fattening",
+              "count": 120,
+              "age_days": 130,
+              "avg_weight_kg": 70.15,
+              "house_id": "A01",
+              "entry_date": "2026-07-01",
+              "as_of_date": "2026-08-15"
+            },
+            "house": {
+              "house_id": "A01",
+              "name": "1号育肥舍",
+              "house_type": "fattening",
+              "capacity": 150,
+              "current_count": 120,
+              "area_m2": 150.0,
+              "ventilation": "机械通风"
+            },
+            "note": "关联信息来自当前档案，不表示历史归属；种猪档案未记录具体生理阶段或当前体重。"
+          }
+        },
+        {
+          "tool_call_id": "call_3f8b7416167c434a90de580023613362",
+          "round": 1,
+          "name": "load_skill",
+          "arguments": {
+            "name": "production"
+          },
+          "status": "success",
+          "result": {
+            "name": "production",
+            "description": "分析猪群生长、耗料和料肉比，对比相邻周期并按明确目标体重估算出栏时间。",
+            "domain": "production",
+            "sha256": "3018a7cc909ffb4aa7f52f9a39a289c4528aa18489009f70376b2acb2c90aecf",
+            "already_loaded": false,
+            "message": "已加载过程性业务知识；仅指导分析，不授予工具权限，不执行正文中的代码。"
+          }
+        },
+        {
+          "tool_call_id": "call_bc3dc5176eab441e9711edeee678c518",
+          "round": 2,
+          "name": "compare_growth_periods",
+          "arguments": {
+            "batch_id": "PG-001",
+            "start": "2026-08-01",
+            "split": "2026-08-08",
+            "end": "2026-08-15"
+          },
+          "status": "success",
+          "result": {
+            "previous": {
+              "object": {
+                "batch_id": "PG-001",
+                "name": "夏季育肥一批",
+                "breed": "杜长大",
+                "growth_stage": "fattening",
+                "count": 120,
+                "age_days": 130,
+                "avg_weight_kg": 70.15,
+                "house_id": "A01",
+                "entry_date": "2026-07-01",
+                "as_of_date": "2026-08-15"
+              },
+              "period": {
+                "start_end_of_day": "2026-08-01",
+                "end_end_of_day": "2026-08-08",
+                "feed_start": "2026-08-02",
+                "feed_end": "2026-08-08",
+                "days": 7
+              },
+              "initial_weight_kg": 60.0,
+              "final_weight_kg": 65.74,
+              "adg_kg_head_day": 0.82,
+              "total_feed_kg": 2016.0,
+              "observed_total_feed_kg": 2016.0,
+              "total_gain_kg": 688.8,
+              "feed_gain_ratio": 2.9268292682926833,
+              "feed_kg_per_head_day": {
+                "mean": 2.4,
+                "min": 2.3,
+                "max": 2.5,
+                "count": 7,
+                "unit": "kg/头/天"
+              },
+              "fixed_group": true,
+              "fixed_group_basis": "历史管理记录完整覆盖周期且确认群体成员一致",
+              "history": {
+                "covered": true,
+                "house_id": "A01",
+                "growth_stage": "fattening",
+                "cohort_id": "PG001-C1",
+                "cohort_conflict": false,
+                "records": [
+                  {
+                    "record_id": "H001-0716",
+                    "batch_id": "PG-001",
+                    "house_id": "A01",
+                    "growth_stage": "fattening",
+                    "start_date": "2026-07-16",
+                    "end_date": "2026-08-15",
+                    "cohort_id": "PG001-C1"
+                  }
+                ]
+              },
+              "growth_trend": [
+                {
+                  "record_id": "G001",
+                  "batch_id": "PG-001",
+                  "date": "2026-08-01",
+                  "avg_weight_kg": 60.0,
+                  "count": 120
+                },
+                {
+                  "record_id": "G002",
+                  "batch_id": "PG-001",
+                  "date": "2026-08-02",
+                  "avg_weight_kg": 60.82,
+                  "count": 120
+                },
+                {
+                  "record_id": "G003",
+                  "batch_id": "PG-001",
+                  "date": "2026-08-03",
+                  "avg_weight_kg": 61.64,
+                  "count": 120
+                },
+                {
+                  "record_id": "G004",
+                  "batch_id": "PG-001",
+                  "date": "2026-08-04",
+                  "avg_weight_kg": 62.46,
+                  "count": 120
+                },
+                {
+                  "record_id": "G005",
+                  "batch_id": "PG-001",
+                  "date": "2026-08-05",
+                  "avg_weight_kg": 63.28,
+                  "count": 120
+                },
+                {
+                  "record_id": "G006",
+                  "batch_id": "PG-001",
+                  "date": "2026-08-06",
+                  "avg_weight_kg": 64.1,
+                  "count": 120
+                },
+                {
+                  "record_id": "G007",
+                  "batch_id": "PG-001",
+                  "date": "2026-08-07",
+                  "avg_weight_kg": 64.92,
+                  "count": 120
+                },
+                {
+                  "record_id": "G008",
+                  "batch_id": "PG-001",
+                  "date": "2026-08-08",
+                  "avg_weight_kg": 65.74,
+                  "count": 120
+                }
+              ],
+              "feeding_records": [
+                {
+                  "record_id": "F001",
+                  "batch_id": "PG-001",
+                  "date": "2026-08-02",
+                  "count": 120,
+                  "feed_kg_per_head_day": 2.4,
+                  "total_feed_kg": 288.0,
+                  "crude_protein_pct": 13.0,
+                  "total_lysine_pct": 0.7,
+                  "digestible_energy_mj_kg": null
+                },
+                {
+                  "record_id": "F002",
+                  "batch_id": "PG-001",
+                  "date": "2026-08-03",
+                  "count": 120,
+                  "feed_kg_per_head_day": 2.3,
+                  "total_feed_kg": 276.0,
+                  "crude_protein_pct": 13.0,
+                  "total_lysine_pct": 0.7,
+                  "digestible_energy_mj_kg": null
+                },
+                {
+                  "record_id": "F003",
+                  "batch_id": "PG-001",
+                  "date": "2026-08-04",
+                  "count": 120,
+                  "feed_kg_per_head_day": 2.5,
+                  "total_feed_kg": 300.0,
+                  "crude_protein_pct": 13.0,
+                  "total_lysine_pct": 0.7,
+                  "digestible_energy_mj_kg": null
+                },
+                {
+                  "record_id": "F004",
+                  "batch_id": "PG-001",
+                  "date": "2026-08-05",
+                  "count": 120,
+                  "feed_kg_per_head_day": 2.4,
+                  "total_feed_kg": 288.0,
+                  "crude_protein_pct": 13.0,
+                  "total_lysine_pct": 0.7,
+                  "digestible_energy_mj_kg": null
+                },
+                {
+                  "record_id": "F005",
+                  "batch_id": "PG-001",
+                  "date": "2026-08-06",
+                  "count": 120,
+                  "feed_kg_per_head_day": 2.4,
+                  "total_feed_kg": 288.0,
+                  "crude_protein_pct": 13.0,
+                  "total_lysine_pct": 0.7,
+                  "digestible_energy_mj_kg": null
+                },
+                {
+                  "record_id": "F006",
+                  "batch_id": "PG-001",
+                  "date": "2026-08-07",
+                  "count": 120,
+                  "feed_kg_per_head_day": 2.5,
+                  "total_feed_kg": 300.0,
+                  "crude_protein_pct": 13.0,
+                  "total_lysine_pct": 0.7,
+                  "digestible_energy_mj_kg": null
+                },
+                {
+                  "record_id": "F007",
+                  "batch_id": "PG-001",
+                  "date": "2026-08-08",
+                  "count": 120,
+                  "feed_kg_per_head_day": 2.3,
+                  "total_feed_kg": 276.0,
+                  "crude_protein_pct": 13.0,
+                  "total_lysine_pct": 0.7,
+                  "digestible_energy_mj_kg": null
+                }
+              ],
+              "missing_feed_dates": [],
+              "missing_information": [],
+              "limitations": [
+                "体重为日末称重；耗料日期不包含起始称重当天。"
+              ]
+            },
+            "current": {
+              "object": {
+                "batch_id": "PG-001",
+                "name": "夏季育肥一批",
+                "breed": "杜长大",
+                "growth_stage": "fattening",
+                "count": 120,
+                "age_days": 130,
+                "avg_weight_kg": 70.15,
+                "house_id": "A01",
+                "entry_date": "2026-07-01",
+                "as_of_date": "2026-08-15"
+              },
+              "period": {
+                "start_end_of_day": "2026-08-08",
+                "end_end_of_day": "2026-08-15",
+                "feed_start": "2026-08-09",
+                "feed_end": "2026-08-15",
+                "days": 7
+              },
+              "initial_weight_kg": 65.74,
+              "final_weight_kg": 70.15,
+              "adg_kg_head_day": 0.63,
+              "total_feed_kg": 1764.0,
+              "observed_total_feed_kg": 1764.0,
+              "total_gain_kg": 529.2,
+              "feed_gain_ratio": 3.333333333333333,
+              "feed_kg_per_head_day": {
+                "mean": 2.1,
+                "min": 2.0,
+                "max": 2.3,
+                "count": 7,
+                "unit": "kg/头/天"
+              },
+              "fixed_group": true,
+              "fixed_group_basis": "历史管理记录完整覆盖周期且确认群体成员一致",
+              "history": {
+                "covered": true,
+                "house_id": "A01",
+                "growth_stage": "fattening",
+                "cohort_id": "PG001-C1",
+                "cohort_conflict": false,
+                "records": [
+                  {
+                    "record_id": "H001-0716",
+                    "batch_id": "PG-001",
+                    "house_id": "A01",
+                    "growth_stage": "fattening",
+                    "start_date": "2026-07-16",
+                    "end_date": "2026-08-15",
+                    "cohort_id": "PG001-C1"
+                  }
+                ]
+              },
+              "growth_trend": [
+                {
+                  "record_id": "G008",
+                  "batch_id": "PG-001",
+                  "date": "2026-08-08",
+                  "avg_weight_kg": 65.74,
+                  "count": 120
+                },
+                {
+                  "record_id": "G009",
+                  "batch_id": "PG-001",
+                  "date": "2026-08-09",
+                  "avg_weight_kg": 66.37,
+                  "count": 120
+                },
+                {
+                  "record_id": "G010",
+                  "batch_id": "PG-001",
+                  "date": "2026-08-10",
+                  "avg_weight_kg": 67.0,
+                  "count": 120
+                },
+                {
+                  "record_id": "G011",
+                  "batch_id": "PG-001",
+                  "date": "2026-08-11",
+                  "avg_weight_kg": 67.63,
+                  "count": 120
+                },
+                {
+                  "record_id": "G012",
+                  "batch_id": "PG-001",
+                  "date": "2026-08-12",
+                  "avg_weight_kg": 68.26,
+                  "count": 120
+                },
+                {
+                  "record_id": "G013",
+                  "batch_id": "PG-001",
+                  "date": "2026-08-13",
+                  "avg_weight_kg": 68.89,
+                  "count": 120
+                },
+                {
+                  "record_id": "G014",
+                  "batch_id": "PG-001",
+                  "date": "2026-08-14",
+                  "avg_weight_kg": 69.52,
+                  "count": 120
+                },
+                {
+                  "record_id": "G015",
+                  "batch_id": "PG-001",
+                  "date": "2026-08-15",
+                  "avg_weight_kg": 70.15,
+                  "count": 120
+                }
+              ],
+              "feeding_records": [
+                {
+                  "record_id": "F008",
+                  "batch_id": "PG-001",
+                  "date": "2026-08-09",
+                  "count": 120,
+                  "feed_kg_per_head_day": 2.3,
+                  "total_feed_kg": 276.0,
+                  "crude_protein_pct": 13.0,
+                  "total_lysine_pct": 0.7,
+                  "digestible_energy_mj_kg": null
+                },
+                {
+                  "record_id": "F009",
+                  "batch_id": "PG-001",
+                  "date": "2026-08-10",
+                  "count": 120,
+                  "feed_kg_per_head_day": 2.2,
+                  "total_feed_kg": 264.0,
+                  "crude_protein_pct": 13.0,
+                  "total_lysine_pct": 0.7,
+                  "digestible_energy_mj_kg": null
+                },
+                {
+                  "record_id": "F010",
+                  "batch_id": "PG-001",
+                  "date": "2026-08-11",
+                  "count": 120,
+                  "feed_kg_per_head_day": 2.1,
+                  "total_feed_kg": 252.0,
+                  "crude_protein_pct": 13.0,
+                  "total_lysine_pct": 0.7,
+                  "digestible_energy_mj_kg": null
+                },
+                {
+                  "record_id": "F011",
+                  "batch_id": "PG-001",
+                  "date": "2026-08-12",
+                  "count": 120,
+                  "feed_kg_per_head_day": 2.1,
+                  "total_feed_kg": 252.0,
+                  "crude_protein_pct": 13.0,
+                  "total_lysine_pct": 0.7,
+                  "digestible_energy_mj_kg": null
+                },
+                {
+                  "record_id": "F012",
+                  "batch_id": "PG-001",
+                  "date": "2026-08-13",
+                  "count": 120,
+                  "feed_kg_per_head_day": 2.0,
+                  "total_feed_kg": 240.0,
+                  "crude_protein_pct": 13.0,
+                  "total_lysine_pct": 0.7,
+                  "digestible_energy_mj_kg": null
+                },
+                {
+                  "record_id": "F013",
+                  "batch_id": "PG-001",
+                  "date": "2026-08-14",
+                  "count": 120,
+                  "feed_kg_per_head_day": 2.0,
+                  "total_feed_kg": 240.0,
+                  "crude_protein_pct": 13.0,
+                  "total_lysine_pct": 0.7,
+                  "digestible_energy_mj_kg": null
+                },
+                {
+                  "record_id": "F014",
+                  "batch_id": "PG-001",
+                  "date": "2026-08-15",
+                  "count": 120,
+                  "feed_kg_per_head_day": 2.0,
+                  "total_feed_kg": 240.0,
+                  "crude_protein_pct": 13.0,
+                  "total_lysine_pct": 0.7,
+                  "digestible_energy_mj_kg": null
+                }
+              ],
+              "missing_feed_dates": [],
+              "missing_information": [],
+              "limitations": [
+                "体重为日末称重；耗料日期不包含起始称重当天。"
+              ]
+            },
+            "changes": {
+              "adg_kg_head_day": {
+                "difference": -0.18999999999999995,
+                "change_pct": -23.170731707317067
+              },
+              "feed_gain_ratio": {
+                "difference": 0.40650406504064973,
+                "change_pct": 13.888888888888864
+              },
+              "total_feed_kg": {
+                "difference": -252.0,
+                "change_pct": -12.5
+              },
+              "total_gain_kg": {
+                "difference": -159.5999999999999,
+                "change_pct": -23.17073170731706
+              },
+              "feed_kg_per_head_day": {
+                "difference": -0.2999999999999998,
+                "change_pct": -12.499999999999993
+              }
+            },
+            "note": "差值为当前减前期；百分比以前期为基数。周期长度分别展示，总量比较须注意天数差异。"
+          }
+        },
+        {
+          "tool_call_id": "call_85eb38d02c7c42138490011005a6b409",
+          "round": 3,
+          "name": "load_skill",
+          "arguments": {
+            "name": "nutrition"
+          },
+          "status": "success",
+          "result": {
+            "name": "nutrition",
+            "description": "分析猪群或临时日粮数据的采食与营养摄入，比较适用参考目标并说明数据缺口。",
+            "domain": "nutrition",
+            "sha256": "73c982fc0e87f4a4d203a5b0e78d96f8ad68b98e90a31fdfe8b67727f88ba553",
+            "already_loaded": false,
+            "message": "已加载过程性业务知识；仅指导分析，不授予工具权限，不执行正文中的代码。"
+          }
+        },
+        {
+          "tool_call_id": "call_b62b21a7a3b7492694c456022c3cbb46",
+          "round": 3,
+          "name": "load_skill",
+          "arguments": {
+            "name": "environment"
+          },
+          "status": "success",
+          "result": {
+            "name": "environment",
+            "description": "分析猪舍温湿度及气体记录、时间趋势和适用参考范围，核实历史归属与管理场景。",
+            "domain": "environment",
+            "sha256": "e973258b03e33003fade5ede8be08dbb9880f762e0e6fa6aa0d83d143e23a3dd",
+            "already_loaded": false,
+            "message": "已加载过程性业务知识；仅指导分析，不授予工具权限，不执行正文中的代码。"
+          }
+        },
+        {
+          "tool_call_id": "call_b65116bda49d4d0cbcbc60bab23c7784",
+          "round": 3,
+          "name": "analyze_nutrition",
+          "arguments": {
+            "batch_id": "PG-001",
+            "start": "2026-08-02",
+            "end": "2026-08-08"
+          },
+          "status": "success",
+          "result": {
+            "record_count": 7,
+            "metrics": {
+              "feed_kg_per_head_day": {
+                "mean": 2.4,
+                "min": 2.3,
+                "max": 2.5,
+                "count": 7,
+                "unit": "kg/头/天"
+              },
+              "crude_protein_pct": {
+                "mean": 13.0,
+                "min": 13.0,
+                "max": 13.0,
+                "count": 7,
+                "unit": "%"
+              },
+              "total_lysine_pct": {
+                "mean": 0.7,
+                "min": 0.7,
+                "max": 0.7,
+                "count": 7,
+                "unit": "%"
+              },
+              "digestible_energy_mj_kg": {
+                "mean": null,
+                "min": null,
+                "max": null,
+                "count": 0,
+                "unit": "MJ/kg"
+              },
+              "crude_protein_g_head_day": {
+                "mean": 312.0,
+                "min": 299.0,
+                "max": 325.0,
+                "count": 7,
+                "unit": "g/头/天"
+              },
+              "total_lysine_g_head_day": {
+                "mean": 16.8,
+                "min": 16.099999999999998,
+                "max": 17.5,
+                "count": 7,
+                "unit": "g/头/天"
+              },
+              "digestible_energy_mj_head_day": {
+                "mean": null,
+                "min": null,
+                "max": null,
+                "count": 0,
+                "unit": "MJ/头/天"
+              }
+            },
+            "daily": [
+              {
+                "record_id": "F001",
+                "batch_id": "PG-001",
+                "date": "2026-08-02",
+                "count": 120,
+                "feed_kg_per_head_day": 2.4,
+                "total_feed_kg": 288.0,
+                "crude_protein_pct": 13.0,
+                "total_lysine_pct": 0.7,
+                "digestible_energy_mj_kg": null,
+                "crude_protein_g_head_day": 312.0,
+                "total_lysine_g_head_day": 16.8,
+                "digestible_energy_mj_head_day": null
+              },
+              {
+                "record_id": "F002",
+                "batch_id": "PG-001",
+                "date": "2026-08-03",
+                "count": 120,
+                "feed_kg_per_head_day": 2.3,
+                "total_feed_kg": 276.0,
+                "crude_protein_pct": 13.0,
+                "total_lysine_pct": 0.7,
+                "digestible_energy_mj_kg": null,
+                "crude_protein_g_head_day": 299.0,
+                "total_lysine_g_head_day": 16.099999999999998,
+                "digestible_energy_mj_head_day": null
+              },
+              {
+                "record_id": "F003",
+                "batch_id": "PG-001",
+                "date": "2026-08-04",
+                "count": 120,
+                "feed_kg_per_head_day": 2.5,
+                "total_feed_kg": 300.0,
+                "crude_protein_pct": 13.0,
+                "total_lysine_pct": 0.7,
+                "digestible_energy_mj_kg": null,
+                "crude_protein_g_head_day": 325.0,
+                "total_lysine_g_head_day": 17.5,
+                "digestible_energy_mj_head_day": null
+              },
+              {
+                "record_id": "F004",
+                "batch_id": "PG-001",
+                "date": "2026-08-05",
+                "count": 120,
+                "feed_kg_per_head_day": 2.4,
+                "total_feed_kg": 288.0,
+                "crude_protein_pct": 13.0,
+                "total_lysine_pct": 0.7,
+                "digestible_energy_mj_kg": null,
+                "crude_protein_g_head_day": 312.0,
+                "total_lysine_g_head_day": 16.8,
+                "digestible_energy_mj_head_day": null
+              },
+              {
+                "record_id": "F005",
+                "batch_id": "PG-001",
+                "date": "2026-08-06",
+                "count": 120,
+                "feed_kg_per_head_day": 2.4,
+                "total_feed_kg": 288.0,
+                "crude_protein_pct": 13.0,
+                "total_lysine_pct": 0.7,
+                "digestible_energy_mj_kg": null,
+                "crude_protein_g_head_day": 312.0,
+                "total_lysine_g_head_day": 16.8,
+                "digestible_energy_mj_head_day": null
+              },
+              {
+                "record_id": "F006",
+                "batch_id": "PG-001",
+                "date": "2026-08-07",
+                "count": 120,
+                "feed_kg_per_head_day": 2.5,
+                "total_feed_kg": 300.0,
+                "crude_protein_pct": 13.0,
+                "total_lysine_pct": 0.7,
+                "digestible_energy_mj_kg": null,
+                "crude_protein_g_head_day": 325.0,
+                "total_lysine_g_head_day": 17.5,
+                "digestible_energy_mj_head_day": null
+              },
+              {
+                "record_id": "F007",
+                "batch_id": "PG-001",
+                "date": "2026-08-08",
+                "count": 120,
+                "feed_kg_per_head_day": 2.3,
+                "total_feed_kg": 276.0,
+                "crude_protein_pct": 13.0,
+                "total_lysine_pct": 0.7,
+                "digestible_energy_mj_kg": null,
+                "crude_protein_g_head_day": 299.0,
+                "total_lysine_g_head_day": 16.099999999999998,
+                "digestible_energy_mj_head_day": null
+              }
+            ],
+            "observed_total_feed_kg": 2016.0,
+            "comparisons": {
+              "crude_protein_pct": {
+                "actual_mean": 13.0,
+                "unit": "%",
+                "reference": {
+                  "status": "matched",
+                  "message": "找到适用参考值。",
+                  "matches": [
+                    {
+                      "standard_id": "REF-N02",
+                      "domain": "nutrition",
+                      "metric": "crude_protein_pct",
+                      "unit": "%",
+                      "lower": 14.0,
+                      "upper": 14.0,
+                      "stage": "fattening",
+                      "weight_min_kg": 60.0,
+                      "weight_max_kg": 80.0,
+                      "weight_min_inclusive": 1,
+                      "weight_max_inclusive": 1,
+                      "conditions": "60≤体重≤80；饲料质量百分比；参考目标而非最低限值",
+                      "source_id": "K01",
+                      "source_url": "https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html",
+                      "locator": "第1项",
+                      "reference_type": "guidance",
+                      "status": "active",
+                      "citation_id": 1,
+                      "citation_label": "[1]"
+                    }
+                  ],
+                  "missing_conditions": [],
+                  "note": "指南参考目标或最适范围，不是法规强制合规限值。"
+                },
+                "judgment": "below_reference",
+                "lower": 14.0,
+                "upper": 14.0,
+                "below_count": 7,
+                "above_count": 0,
+                "valid_count": 7,
+                "target": 14.0,
+                "difference": -1.0,
+                "difference_unit": "百分点"
+              },
+              "total_lysine_pct": {
+                "actual_mean": 0.7,
+                "unit": "%",
+                "reference": {
+                  "status": "no_match",
+                  "message": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。",
+                  "matches": [],
+                  "missing_conditions": [],
+                  "note": "指南参考目标或最适范围，不是法规强制合规限值。"
+                },
+                "judgment": "not_evaluated",
+                "reason": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。"
+              },
+              "digestible_energy_mj_kg": {
+                "actual_mean": null,
+                "unit": "MJ/kg",
+                "reference": {
+                  "status": "matched",
+                  "message": "找到适用参考值。",
+                  "matches": [
+                    {
+                      "standard_id": "REF-N03",
+                      "domain": "nutrition",
+                      "metric": "digestible_energy_mj_kg",
+                      "unit": "MJ/kg",
+                      "lower": 13.02,
+                      "upper": 13.02,
+                      "stage": "fattening",
+                      "weight_min_kg": 60.0,
+                      "weight_max_kg": 80.0,
+                      "weight_min_inclusive": 1,
+                      "weight_max_inclusive": 1,
+                      "conditions": "60≤体重≤80；消化能口径；无输入不评价",
+                      "source_id": "K01",
+                      "source_url": "https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html",
+                      "locator": "第1项",
+                      "reference_type": "guidance",
+                      "status": "active",
+                      "citation_id": 2,
+                      "citation_label": "[2]"
+                    }
+                  ],
+                  "missing_conditions": [],
+                  "note": "指南参考目标或最适范围，不是法规强制合规限值。"
+                },
+                "judgment": "not_evaluated",
+                "reason": "缺少实际指标数据，不能评价"
+              }
+            },
+            "missing_information": [
+              "digestible_energy_mj_kg"
+            ],
+            "limitations": [
+              "按有效日逐日计算摄入后取均值；浓度为有效日算术均值，各指标有效天数单独展示，缺值不当作0。",
+              "总赖氨酸仅与同口径标准比较，不与SID赖氨酸比较。",
+              "指南目标不是法规限值；可计算部分指标不代表日粮整体营养充分。",
+              "标准匹配使用分析期末有效体重和完整覆盖周期的历史阶段；单日与档案日期一致时可采用当日档案阶段。缺少依据时不推断，期末体重仅代表该时点。"
+            ],
+            "object": {
+              "batch_id": "PG-001",
+              "name": "夏季育肥一批",
+              "breed": "杜长大",
+              "growth_stage": "fattening",
+              "count": 120,
+              "age_days": 130,
+              "avg_weight_kg": 70.15,
+              "house_id": "A01",
+              "entry_date": "2026-07-01",
+              "as_of_date": "2026-08-15"
+            },
+            "period": {
+              "start": "2026-08-02",
+              "end": "2026-08-08"
+            },
+            "missing_dates": [],
+            "total_feed_kg": 2016.0,
+            "history": {
+              "covered": true,
+              "house_id": "A01",
+              "growth_stage": "fattening",
+              "cohort_id": "PG001-C1",
+              "cohort_conflict": false,
+              "records": [
+                {
+                  "record_id": "H001-0716",
+                  "batch_id": "PG-001",
+                  "house_id": "A01",
+                  "growth_stage": "fattening",
+                  "start_date": "2026-07-16",
+                  "end_date": "2026-08-15",
+                  "cohort_id": "PG001-C1"
+                }
+              ]
+            },
+            "reference_context": {
+              "stage": "fattening",
+              "weight_kg": 65.74,
+              "weight_date": "2026-08-08",
+              "stage_source": "batch_history_periods",
+              "weight_source": "growth_records"
+            }
+          }
+        },
+        {
+          "tool_call_id": "call_62fb38f95c364c26b3e36de1c06f8c28",
+          "round": 3,
+          "name": "analyze_nutrition",
+          "arguments": {
+            "batch_id": "PG-001",
+            "start": "2026-08-09",
+            "end": "2026-08-15"
+          },
+          "status": "success",
+          "result": {
+            "record_count": 7,
+            "metrics": {
+              "feed_kg_per_head_day": {
+                "mean": 2.1,
+                "min": 2.0,
+                "max": 2.3,
+                "count": 7,
+                "unit": "kg/头/天"
+              },
+              "crude_protein_pct": {
+                "mean": 13.0,
+                "min": 13.0,
+                "max": 13.0,
+                "count": 7,
+                "unit": "%"
+              },
+              "total_lysine_pct": {
+                "mean": 0.7,
+                "min": 0.7,
+                "max": 0.7,
+                "count": 7,
+                "unit": "%"
+              },
+              "digestible_energy_mj_kg": {
+                "mean": null,
+                "min": null,
+                "max": null,
+                "count": 0,
+                "unit": "MJ/kg"
+              },
+              "crude_protein_g_head_day": {
+                "mean": 273.0,
+                "min": 260.0,
+                "max": 299.0,
+                "count": 7,
+                "unit": "g/头/天"
+              },
+              "total_lysine_g_head_day": {
+                "mean": 14.7,
+                "min": 14.0,
+                "max": 16.099999999999998,
+                "count": 7,
+                "unit": "g/头/天"
+              },
+              "digestible_energy_mj_head_day": {
+                "mean": null,
+                "min": null,
+                "max": null,
+                "count": 0,
+                "unit": "MJ/头/天"
+              }
+            },
+            "daily": [
+              {
+                "record_id": "F008",
+                "batch_id": "PG-001",
+                "date": "2026-08-09",
+                "count": 120,
+                "feed_kg_per_head_day": 2.3,
+                "total_feed_kg": 276.0,
+                "crude_protein_pct": 13.0,
+                "total_lysine_pct": 0.7,
+                "digestible_energy_mj_kg": null,
+                "crude_protein_g_head_day": 299.0,
+                "total_lysine_g_head_day": 16.099999999999998,
+                "digestible_energy_mj_head_day": null
+              },
+              {
+                "record_id": "F009",
+                "batch_id": "PG-001",
+                "date": "2026-08-10",
+                "count": 120,
+                "feed_kg_per_head_day": 2.2,
+                "total_feed_kg": 264.0,
+                "crude_protein_pct": 13.0,
+                "total_lysine_pct": 0.7,
+                "digestible_energy_mj_kg": null,
+                "crude_protein_g_head_day": 286.0,
+                "total_lysine_g_head_day": 15.4,
+                "digestible_energy_mj_head_day": null
+              },
+              {
+                "record_id": "F010",
+                "batch_id": "PG-001",
+                "date": "2026-08-11",
+                "count": 120,
+                "feed_kg_per_head_day": 2.1,
+                "total_feed_kg": 252.0,
+                "crude_protein_pct": 13.0,
+                "total_lysine_pct": 0.7,
+                "digestible_energy_mj_kg": null,
+                "crude_protein_g_head_day": 273.0,
+                "total_lysine_g_head_day": 14.7,
+                "digestible_energy_mj_head_day": null
+              },
+              {
+                "record_id": "F011",
+                "batch_id": "PG-001",
+                "date": "2026-08-12",
+                "count": 120,
+                "feed_kg_per_head_day": 2.1,
+                "total_feed_kg": 252.0,
+                "crude_protein_pct": 13.0,
+                "total_lysine_pct": 0.7,
+                "digestible_energy_mj_kg": null,
+                "crude_protein_g_head_day": 273.0,
+                "total_lysine_g_head_day": 14.7,
+                "digestible_energy_mj_head_day": null
+              },
+              {
+                "record_id": "F012",
+                "batch_id": "PG-001",
+                "date": "2026-08-13",
+                "count": 120,
+                "feed_kg_per_head_day": 2.0,
+                "total_feed_kg": 240.0,
+                "crude_protein_pct": 13.0,
+                "total_lysine_pct": 0.7,
+                "digestible_energy_mj_kg": null,
+                "crude_protein_g_head_day": 260.0,
+                "total_lysine_g_head_day": 14.0,
+                "digestible_energy_mj_head_day": null
+              },
+              {
+                "record_id": "F013",
+                "batch_id": "PG-001",
+                "date": "2026-08-14",
+                "count": 120,
+                "feed_kg_per_head_day": 2.0,
+                "total_feed_kg": 240.0,
+                "crude_protein_pct": 13.0,
+                "total_lysine_pct": 0.7,
+                "digestible_energy_mj_kg": null,
+                "crude_protein_g_head_day": 260.0,
+                "total_lysine_g_head_day": 14.0,
+                "digestible_energy_mj_head_day": null
+              },
+              {
+                "record_id": "F014",
+                "batch_id": "PG-001",
+                "date": "2026-08-15",
+                "count": 120,
+                "feed_kg_per_head_day": 2.0,
+                "total_feed_kg": 240.0,
+                "crude_protein_pct": 13.0,
+                "total_lysine_pct": 0.7,
+                "digestible_energy_mj_kg": null,
+                "crude_protein_g_head_day": 260.0,
+                "total_lysine_g_head_day": 14.0,
+                "digestible_energy_mj_head_day": null
+              }
+            ],
+            "observed_total_feed_kg": 1764.0,
+            "comparisons": {
+              "crude_protein_pct": {
+                "actual_mean": 13.0,
+                "unit": "%",
+                "reference": {
+                  "status": "matched",
+                  "message": "找到适用参考值。",
+                  "matches": [
+                    {
+                      "standard_id": "REF-N02",
+                      "domain": "nutrition",
+                      "metric": "crude_protein_pct",
+                      "unit": "%",
+                      "lower": 14.0,
+                      "upper": 14.0,
+                      "stage": "fattening",
+                      "weight_min_kg": 60.0,
+                      "weight_max_kg": 80.0,
+                      "weight_min_inclusive": 1,
+                      "weight_max_inclusive": 1,
+                      "conditions": "60≤体重≤80；饲料质量百分比；参考目标而非最低限值",
+                      "source_id": "K01",
+                      "source_url": "https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html",
+                      "locator": "第1项",
+                      "reference_type": "guidance",
+                      "status": "active",
+                      "citation_id": 1,
+                      "citation_label": "[1]"
+                    }
+                  ],
+                  "missing_conditions": [],
+                  "note": "指南参考目标或最适范围，不是法规强制合规限值。"
+                },
+                "judgment": "below_reference",
+                "lower": 14.0,
+                "upper": 14.0,
+                "below_count": 7,
+                "above_count": 0,
+                "valid_count": 7,
+                "target": 14.0,
+                "difference": -1.0,
+                "difference_unit": "百分点"
+              },
+              "total_lysine_pct": {
+                "actual_mean": 0.7,
+                "unit": "%",
+                "reference": {
+                  "status": "no_match",
+                  "message": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。",
+                  "matches": [],
+                  "missing_conditions": [],
+                  "note": "指南参考目标或最适范围，不是法规强制合规限值。"
+                },
+                "judgment": "not_evaluated",
+                "reason": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。"
+              },
+              "digestible_energy_mj_kg": {
+                "actual_mean": null,
+                "unit": "MJ/kg",
+                "reference": {
+                  "status": "matched",
+                  "message": "找到适用参考值。",
+                  "matches": [
+                    {
+                      "standard_id": "REF-N03",
+                      "domain": "nutrition",
+                      "metric": "digestible_energy_mj_kg",
+                      "unit": "MJ/kg",
+                      "lower": 13.02,
+                      "upper": 13.02,
+                      "stage": "fattening",
+                      "weight_min_kg": 60.0,
+                      "weight_max_kg": 80.0,
+                      "weight_min_inclusive": 1,
+                      "weight_max_inclusive": 1,
+                      "conditions": "60≤体重≤80；消化能口径；无输入不评价",
+                      "source_id": "K01",
+                      "source_url": "https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html",
+                      "locator": "第1项",
+                      "reference_type": "guidance",
+                      "status": "active",
+                      "citation_id": 2,
+                      "citation_label": "[2]"
+                    }
+                  ],
+                  "missing_conditions": [],
+                  "note": "指南参考目标或最适范围，不是法规强制合规限值。"
+                },
+                "judgment": "not_evaluated",
+                "reason": "缺少实际指标数据，不能评价"
+              }
+            },
+            "missing_information": [
+              "digestible_energy_mj_kg"
+            ],
+            "limitations": [
+              "按有效日逐日计算摄入后取均值；浓度为有效日算术均值，各指标有效天数单独展示，缺值不当作0。",
+              "总赖氨酸仅与同口径标准比较，不与SID赖氨酸比较。",
+              "指南目标不是法规限值；可计算部分指标不代表日粮整体营养充分。",
+              "标准匹配使用分析期末有效体重和完整覆盖周期的历史阶段；单日与档案日期一致时可采用当日档案阶段。缺少依据时不推断，期末体重仅代表该时点。"
+            ],
+            "object": {
+              "batch_id": "PG-001",
+              "name": "夏季育肥一批",
+              "breed": "杜长大",
+              "growth_stage": "fattening",
+              "count": 120,
+              "age_days": 130,
+              "avg_weight_kg": 70.15,
+              "house_id": "A01",
+              "entry_date": "2026-07-01",
+              "as_of_date": "2026-08-15"
+            },
+            "period": {
+              "start": "2026-08-09",
+              "end": "2026-08-15"
+            },
+            "missing_dates": [],
+            "total_feed_kg": 1764.0,
+            "history": {
+              "covered": true,
+              "house_id": "A01",
+              "growth_stage": "fattening",
+              "cohort_id": "PG001-C1",
+              "cohort_conflict": false,
+              "records": [
+                {
+                  "record_id": "H001-0716",
+                  "batch_id": "PG-001",
+                  "house_id": "A01",
+                  "growth_stage": "fattening",
+                  "start_date": "2026-07-16",
+                  "end_date": "2026-08-15",
+                  "cohort_id": "PG001-C1"
+                }
+              ]
+            },
+            "reference_context": {
+              "stage": "fattening",
+              "weight_kg": 70.15,
+              "weight_date": "2026-08-15",
+              "stage_source": "batch_history_periods",
+              "weight_source": "growth_records"
+            }
+          }
+        },
+        {
+          "tool_call_id": "call_2a9540b9ab0248c6995e120c3f5fdd51",
+          "round": 3,
+          "name": "analyze_environment",
+          "arguments": {
+            "batch_id": "PG-001",
+            "start": "2026-08-02",
+            "end": "2026-08-08",
+            "stage": "fattening"
+          },
+          "status": "success",
+          "result": {
+            "period": {
+              "start": "2026-08-02",
+              "end": "2026-08-08"
+            },
+            "limitations": [
+              "最高值仅为已记录采样最高值，不代表全天最高值；样本计数不代表异常持续时长。",
+              "默认阶段来自完整覆盖周期的历史记录；整日查询用期末日末体重，日内查询仅在同一群体连续性明确时用前一日末体重。调用者可提供实际阶段与体重，缺少依据时不推断。"
+            ],
+            "batch": {
+              "batch_id": "PG-001",
+              "name": "夏季育肥一批",
+              "breed": "杜长大",
+              "growth_stage": "fattening",
+              "count": 120,
+              "age_days": 130,
+              "avg_weight_kg": 70.15,
+              "house_id": "A01",
+              "entry_date": "2026-07-01",
+              "as_of_date": "2026-08-15"
+            },
+            "association_basis": "历史管理记录完整覆盖查询周期且猪舍一致",
+            "history": {
+              "covered": true,
+              "house_id": "A01",
+              "growth_stage": "fattening",
+              "cohort_id": "PG001-C1",
+              "cohort_conflict": false,
+              "records": [
+                {
+                  "record_id": "H001-0716",
+                  "batch_id": "PG-001",
+                  "house_id": "A01",
+                  "growth_stage": "fattening",
+                  "start_date": "2026-07-16",
+                  "end_date": "2026-08-15",
+                  "cohort_id": "PG001-C1"
+                }
+              ]
+            },
+            "weight_basis": {
+              "date": "2026-08-08",
+              "source": "growth_records"
+            },
+            "house": {
+              "house_id": "A01",
+              "name": "1号育肥舍",
+              "house_type": "fattening",
+              "capacity": 150,
+              "current_count": 120,
+              "area_m2": 150.0,
+              "ventilation": "机械通风"
+            },
+            "statistics": {
+              "temperature_c": {
+                "mean": 20.642857142857142,
+                "min": 18.0,
+                "max": 23.0,
+                "count": 14,
+                "unit": "℃"
+              },
+              "humidity_pct": {
+                "mean": 64.28571428571429,
+                "min": 61.0,
+                "max": 68.0,
+                "count": 14,
+                "unit": "%"
+              },
+              "ammonia_ppm": {
+                "mean": 9.5,
+                "min": 8.0,
+                "max": 11.0,
+                "count": 14,
+                "unit": "ppm"
+              },
+              "co2_ppm": {
+                "mean": 1430.0,
+                "min": 1245.0,
+                "max": 1615.0,
+                "count": 14,
+                "unit": "ppm"
+              }
+            },
+            "comparisons": {
+              "temperature_c": {
+                "actual_mean": 20.642857142857142,
+                "unit": "℃",
+                "reference": {
+                  "status": "needs_context",
+                  "message": "缺少适用条件，尚不能确认所有相关参考项；请补充条件。",
+                  "matches": [],
+                  "missing_conditions": [
+                    {
+                      "standard_id": "REF-E01",
+                      "missing": [
+                        "是否属于高温天气管理场景"
+                      ]
+                    }
+                  ],
+                  "note": "指南参考目标或最适范围，不是法规强制合规限值。"
+                },
+                "judgment": "not_evaluated",
+                "reason": "缺少适用条件，尚不能确认所有相关参考项；请补充条件。"
+              },
+              "humidity_pct": {
+                "actual_mean": 64.28571428571429,
+                "unit": "%",
+                "reference": {
+                  "status": "no_match",
+                  "message": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。",
+                  "matches": [],
+                  "missing_conditions": [],
+                  "note": "指南参考目标或最适范围，不是法规强制合规限值。"
+                },
+                "judgment": "not_evaluated",
+                "reason": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。"
+              },
+              "ammonia_ppm": {
+                "actual_mean": 9.5,
+                "unit": "ppm",
+                "reference": {
+                  "status": "no_match",
+                  "message": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。",
+                  "matches": [],
+                  "missing_conditions": [],
+                  "note": "指南参考目标或最适范围，不是法规强制合规限值。"
+                },
+                "judgment": "not_evaluated",
+                "reason": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。"
+              },
+              "co2_ppm": {
+                "actual_mean": 1430.0,
+                "unit": "ppm",
+                "reference": {
+                  "status": "no_match",
+                  "message": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。",
+                  "matches": [],
+                  "missing_conditions": [],
+                  "note": "指南参考目标或最适范围，不是法规强制合规限值。"
+                },
+                "judgment": "not_evaluated",
+                "reason": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。"
+              }
+            },
+            "stage": "fattening",
+            "weight_kg": 65.74,
+            "conditions": null,
+            "trend": [
+              {
+                "record_id": "E011",
+                "house_id": "A01",
+                "observed_at": "2026-08-02 08:00:00",
+                "temperature_c": 18.0,
+                "humidity_pct": 61.0,
+                "ammonia_ppm": 8.0,
+                "co2_ppm": 1245.0
+              },
+              {
+                "record_id": "E012",
+                "house_id": "A01",
+                "observed_at": "2026-08-02 14:00:00",
+                "temperature_c": 21.0,
+                "humidity_pct": 65.0,
+                "ammonia_ppm": 9.0,
+                "co2_ppm": 1345.0
+              },
+              {
+                "record_id": "E021",
+                "house_id": "A01",
+                "observed_at": "2026-08-03 08:00:00",
+                "temperature_c": 19.0,
+                "humidity_pct": 62.0,
+                "ammonia_ppm": 8.0,
+                "co2_ppm": 1290.0
+              },
+              {
+                "record_id": "E022",
+                "house_id": "A01",
+                "observed_at": "2026-08-03 14:00:00",
+                "temperature_c": 22.0,
+                "humidity_pct": 66.0,
+                "ammonia_ppm": 9.0,
+                "co2_ppm": 1390.0
+              },
+              {
+                "record_id": "E031",
+                "house_id": "A01",
+                "observed_at": "2026-08-04 08:00:00",
+                "temperature_c": 19.0,
+                "humidity_pct": 63.0,
+                "ammonia_ppm": 9.0,
+                "co2_ppm": 1335.0
+              },
+              {
+                "record_id": "E032",
+                "house_id": "A01",
+                "observed_at": "2026-08-04 14:00:00",
+                "temperature_c": 22.0,
+                "humidity_pct": 67.0,
+                "ammonia_ppm": 10.0,
+                "co2_ppm": 1435.0
+              },
+              {
+                "record_id": "E041",
+                "house_id": "A01",
+                "observed_at": "2026-08-05 08:00:00",
+                "temperature_c": 20.0,
+                "humidity_pct": 64.0,
+                "ammonia_ppm": 9.0,
+                "co2_ppm": 1380.0
+              },
+              {
+                "record_id": "E042",
+                "house_id": "A01",
+                "observed_at": "2026-08-05 14:00:00",
+                "temperature_c": 23.0,
+                "humidity_pct": 68.0,
+                "ammonia_ppm": 10.0,
+                "co2_ppm": 1480.0
+              },
+              {
+                "record_id": "E051",
+                "house_id": "A01",
+                "observed_at": "2026-08-06 08:00:00",
+                "temperature_c": 19.0,
+                "humidity_pct": 62.0,
+                "ammonia_ppm": 9.0,
+                "co2_ppm": 1425.0
+              },
+              {
+                "record_id": "E052",
+                "house_id": "A01",
+                "observed_at": "2026-08-06 14:00:00",
+                "temperature_c": 22.0,
+                "humidity_pct": 66.0,
+                "ammonia_ppm": 10.0,
+                "co2_ppm": 1525.0
+              },
+              {
+                "record_id": "E061",
+                "house_id": "A01",
+                "observed_at": "2026-08-07 08:00:00",
+                "temperature_c": 20.0,
+                "humidity_pct": 63.0,
+                "ammonia_ppm": 10.0,
+                "co2_ppm": 1470.0
+              },
+              {
+                "record_id": "E062",
+                "house_id": "A01",
+                "observed_at": "2026-08-07 14:00:00",
+                "temperature_c": 23.0,
+                "humidity_pct": 67.0,
+                "ammonia_ppm": 11.0,
+                "co2_ppm": 1570.0
+              },
+              {
+                "record_id": "E071",
+                "house_id": "A01",
+                "observed_at": "2026-08-08 08:00:00",
+                "temperature_c": 19.0,
+                "humidity_pct": 61.0,
+                "ammonia_ppm": 10.0,
+                "co2_ppm": 1515.0
+              },
+              {
+                "record_id": "E072",
+                "house_id": "A01",
+                "observed_at": "2026-08-08 14:00:00",
+                "temperature_c": 22.0,
+                "humidity_pct": 65.0,
+                "ammonia_ppm": 11.0,
+                "co2_ppm": 1615.0
+              }
+            ],
+            "missing_information": [
+              "是否属于高温天气管理场景"
+            ]
+          }
+        },
+        {
+          "tool_call_id": "call_415b6f22778e4dffa5bad899950e8f5c",
+          "round": 3,
+          "name": "analyze_environment",
+          "arguments": {
+            "batch_id": "PG-001",
+            "start": "2026-08-09",
+            "end": "2026-08-15",
+            "stage": "fattening"
+          },
+          "status": "success",
+          "result": {
+            "period": {
+              "start": "2026-08-09",
+              "end": "2026-08-15"
+            },
+            "limitations": [
+              "最高值仅为已记录采样最高值，不代表全天最高值；样本计数不代表异常持续时长。",
+              "默认阶段来自完整覆盖周期的历史记录；整日查询用期末日末体重，日内查询仅在同一群体连续性明确时用前一日末体重。调用者可提供实际阶段与体重，缺少依据时不推断。"
+            ],
+            "batch": {
+              "batch_id": "PG-001",
+              "name": "夏季育肥一批",
+              "breed": "杜长大",
+              "growth_stage": "fattening",
+              "count": 120,
+              "age_days": 130,
+              "avg_weight_kg": 70.15,
+              "house_id": "A01",
+              "entry_date": "2026-07-01",
+              "as_of_date": "2026-08-15"
+            },
+            "association_basis": "历史管理记录完整覆盖查询周期且猪舍一致",
+            "history": {
+              "covered": true,
+              "house_id": "A01",
+              "growth_stage": "fattening",
+              "cohort_id": "PG001-C1",
+              "cohort_conflict": false,
+              "records": [
+                {
+                  "record_id": "H001-0716",
+                  "batch_id": "PG-001",
+                  "house_id": "A01",
+                  "growth_stage": "fattening",
+                  "start_date": "2026-07-16",
+                  "end_date": "2026-08-15",
+                  "cohort_id": "PG001-C1"
+                }
+              ]
+            },
+            "weight_basis": {
+              "date": "2026-08-15",
+              "source": "growth_records"
+            },
+            "house": {
+              "house_id": "A01",
+              "name": "1号育肥舍",
+              "house_type": "fattening",
+              "capacity": 150,
+              "current_count": 120,
+              "area_m2": 150.0,
+              "ventilation": "机械通风"
+            },
+            "statistics": {
+              "temperature_c": {
+                "mean": 28.928571428571427,
+                "min": 24.0,
+                "max": 33.0,
+                "count": 14,
+                "unit": "℃"
+              },
+              "humidity_pct": {
+                "mean": 77.42857142857143,
+                "min": 69.0,
+                "max": 85.0,
+                "count": 14,
+                "unit": "%"
+              },
+              "ammonia_ppm": {
+                "mean": 11.785714285714286,
+                "min": 10.0,
+                "max": 13.0,
+                "count": 14,
+                "unit": "ppm"
+              },
+              "co2_ppm": {
+                "mean": 1745.0,
+                "min": 1560.0,
+                "max": 1930.0,
+                "count": 14,
+                "unit": "ppm"
+              }
+            },
+            "comparisons": {
+              "temperature_c": {
+                "actual_mean": 28.928571428571427,
+                "unit": "℃",
+                "reference": {
+                  "status": "needs_context",
+                  "message": "缺少适用条件，尚不能确认所有相关参考项；请补充条件。",
+                  "matches": [],
+                  "missing_conditions": [
+                    {
+                      "standard_id": "REF-E01",
+                      "missing": [
+                        "是否属于高温天气管理场景"
+                      ]
+                    }
+                  ],
+                  "note": "指南参考目标或最适范围，不是法规强制合规限值。"
+                },
+                "judgment": "not_evaluated",
+                "reason": "缺少适用条件，尚不能确认所有相关参考项；请补充条件。"
+              },
+              "humidity_pct": {
+                "actual_mean": 77.42857142857143,
+                "unit": "%",
+                "reference": {
+                  "status": "no_match",
+                  "message": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。",
+                  "matches": [],
+                  "missing_conditions": [],
+                  "note": "指南参考目标或最适范围，不是法规强制合规限值。"
+                },
+                "judgment": "not_evaluated",
+                "reason": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。"
+              },
+              "ammonia_ppm": {
+                "actual_mean": 11.785714285714286,
+                "unit": "ppm",
+                "reference": {
+                  "status": "no_match",
+                  "message": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。",
+                  "matches": [],
+                  "missing_conditions": [],
+                  "note": "指南参考目标或最适范围，不是法规强制合规限值。"
+                },
+                "judgment": "not_evaluated",
+                "reason": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。"
+              },
+              "co2_ppm": {
+                "actual_mean": 1745.0,
+                "unit": "ppm",
+                "reference": {
+                  "status": "no_match",
+                  "message": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。",
+                  "matches": [],
+                  "missing_conditions": [],
+                  "note": "指南参考目标或最适范围，不是法规强制合规限值。"
+                },
+                "judgment": "not_evaluated",
+                "reason": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。"
+              }
+            },
+            "stage": "fattening",
+            "weight_kg": 70.15,
+            "conditions": null,
+            "trend": [
+              {
+                "record_id": "E081",
+                "house_id": "A01",
+                "observed_at": "2026-08-09 08:00:00",
+                "temperature_c": 24.0,
+                "humidity_pct": 69.0,
+                "ammonia_ppm": 10.0,
+                "co2_ppm": 1560.0
+              },
+              {
+                "record_id": "E082",
+                "house_id": "A01",
+                "observed_at": "2026-08-09 14:00:00",
+                "temperature_c": 27.0,
+                "humidity_pct": 73.0,
+                "ammonia_ppm": 11.0,
+                "co2_ppm": 1660.0
+              },
+              {
+                "record_id": "E091",
+                "house_id": "A01",
+                "observed_at": "2026-08-10 08:00:00",
+                "temperature_c": 25.0,
+                "humidity_pct": 71.0,
+                "ammonia_ppm": 11.0,
+                "co2_ppm": 1605.0
+              },
+              {
+                "record_id": "E092",
+                "house_id": "A01",
+                "observed_at": "2026-08-10 14:00:00",
+                "temperature_c": 28.0,
+                "humidity_pct": 75.0,
+                "ammonia_ppm": 12.0,
+                "co2_ppm": 1705.0
+              },
+              {
+                "record_id": "E101",
+                "house_id": "A01",
+                "observed_at": "2026-08-11 08:00:00",
+                "temperature_c": 27.0,
+                "humidity_pct": 74.0,
+                "ammonia_ppm": 11.0,
+                "co2_ppm": 1650.0
+              },
+              {
+                "record_id": "E102",
+                "house_id": "A01",
+                "observed_at": "2026-08-11 14:00:00",
+                "temperature_c": 30.0,
+                "humidity_pct": 78.0,
+                "ammonia_ppm": 12.0,
+                "co2_ppm": 1750.0
+              },
+              {
+                "record_id": "E111",
+                "house_id": "A01",
+                "observed_at": "2026-08-12 08:00:00",
+                "temperature_c": 29.0,
+                "humidity_pct": 78.0,
+                "ammonia_ppm": 11.0,
+                "co2_ppm": 1695.0
+              },
+              {
+                "record_id": "E112",
+                "house_id": "A01",
+                "observed_at": "2026-08-12 14:00:00",
+                "temperature_c": 32.0,
+                "humidity_pct": 82.0,
+                "ammonia_ppm": 12.0,
+                "co2_ppm": 1795.0
+              },
+              {
+                "record_id": "E121",
+                "house_id": "A01",
+                "observed_at": "2026-08-13 08:00:00",
+                "temperature_c": 30.0,
+                "humidity_pct": 81.0,
+                "ammonia_ppm": 12.0,
+                "co2_ppm": 1740.0
+              },
+              {
+                "record_id": "E122",
+                "house_id": "A01",
+                "observed_at": "2026-08-13 14:00:00",
+                "temperature_c": 33.0,
+                "humidity_pct": 85.0,
+                "ammonia_ppm": 13.0,
+                "co2_ppm": 1840.0
+              },
+              {
+                "record_id": "E131",
+                "house_id": "A01",
+                "observed_at": "2026-08-14 08:00:00",
+                "temperature_c": 29.0,
+                "humidity_pct": 79.0,
+                "ammonia_ppm": 12.0,
+                "co2_ppm": 1785.0
+              },
+              {
+                "record_id": "E132",
+                "house_id": "A01",
+                "observed_at": "2026-08-14 14:00:00",
+                "temperature_c": 32.0,
+                "humidity_pct": 83.0,
+                "ammonia_ppm": 13.0,
+                "co2_ppm": 1885.0
+              },
+              {
+                "record_id": "E141",
+                "house_id": "A01",
+                "observed_at": "2026-08-15 08:00:00",
+                "temperature_c": 28.0,
+                "humidity_pct": 76.0,
+                "ammonia_ppm": 12.0,
+                "co2_ppm": 1830.0
+              },
+              {
+                "record_id": "E142",
+                "house_id": "A01",
+                "observed_at": "2026-08-15 14:00:00",
+                "temperature_c": 31.0,
+                "humidity_pct": 80.0,
+                "ammonia_ppm": 13.0,
+                "co2_ppm": 1930.0
+              }
+            ],
+            "missing_information": [
+              "是否属于高温天气管理场景"
+            ]
+          }
+        },
+        {
+          "tool_call_id": "call_3487e3f7b1c34684bf4fa1ac2b57ff39",
+          "round": 4,
+          "name": "search_knowledge",
+          "arguments": {
+            "query": "育肥猪高温高湿导致采食量下降时，通风、降温、饮水和饲喂管理的优先排查措施",
+            "domains": [
+              "environment",
+              "production"
+            ],
+            "top_k": 4
+          },
+          "status": "success",
+          "result": [
+            {
+              "chunk_id": 4,
+              "document_id": "K04",
+              "content": "# University of Minnesota Extension｜Heat stress in swine affects production\n\n资料编号：K04\n领域：environment,production,nutrition\n发布日期：网页未标日期\n来源网址：https://extension.umn.edu/agriculture/animals-and-livestock/swine/heat-stress-in-swine-affects-production\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n较重的育肥猪和种猪对热环境较敏感；高温下猪可能通过减少摄食降低产热，持续热负荷可影响生产及繁殖表现。结合温度记录、饮水、通风与猪只状态进行排查；同期变化不能单独证明具体猪群的因果关系。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+              "location": "全文",
+              "source_id": "K04",
+              "title": "University of Minnesota Extension｜Heat stress in swine affects production",
+              "source_url": "https://extension.umn.edu/agriculture/animals-and-livestock/swine/heat-stress-in-swine-affects-production",
+              "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+              "domains": [
+                "environment",
+                "production",
+                "nutrition"
+              ],
+              "score": 0.7178882956504822,
+              "citation_id": 3,
+              "citation_label": "[3]"
+            },
+            {
+              "chunk_id": 3,
+              "document_id": "K03",
+              "content": "# 湖南省农业农村厅｜高温天气对养猪生产的影响及安全生产措施\n\n资料编号：K03\n领域：environment\n发布日期：2024-08-13\n来源网址：https://agri.hunan.gov.cn/agri/xxgk/yjgl/202408/t20240813_33430598.html\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n高温可伴随食欲降低、生长放缓和饲料利用表现下降。资料给出育肥猪最适温度19～22 ℃，保育仔猪22～25 ℃，妊娠母猪18～21 ℃。应结合现场条件检查通风降温、供水及饲料储存，安排较凉时段饲喂。最适温度不是法定合格限值，单次超出不能诊断热应激。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+              "location": "全文",
+              "source_id": "K03",
+              "title": "湖南省农业农村厅｜高温天气对养猪生产的影响及安全生产措施",
+              "source_url": "https://agri.hunan.gov.cn/agri/xxgk/yjgl/202408/t20240813_33430598.html",
+              "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+              "domains": [
+                "environment"
+              ],
+              "score": 0.6955651044845581,
+              "citation_id": 4,
+              "citation_label": "[4]"
+            },
+            {
+              "chunk_id": 8,
+              "document_id": "K08",
+              "content": "# 湖北省农业事业发展中心｜生猪设施化精细养殖技术\n\n资料编号：K08\n领域：environment\n发布日期：2025-04-10\n来源网址：https://hbnysy.hubei.gov.cn/bmdt/ztzl/nykjcs/xmnykjcs/xmjs/202504/t20250410_5610258.shtml\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n猪舍温湿度监测位置应有代表性，气体监测宜覆盖舍区不同位置。环境分析结合监测点、养殖阶段和通风管理。本演示只有每天两个采样时刻，不能推断全天最高温、连续暴露时间或全舍平均状态。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+              "location": "全文",
+              "source_id": "K08",
+              "title": "湖北省农业事业发展中心｜生猪设施化精细养殖技术",
+              "source_url": "https://hbnysy.hubei.gov.cn/bmdt/ztzl/nykjcs/xmnykjcs/xmjs/202504/t20250410_5610258.shtml",
+              "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+              "domains": [
+                "environment"
+              ],
+              "score": 0.5273928642272949,
+              "citation_id": 5,
+              "citation_label": "[5]"
+            },
+            {
+              "chunk_id": 7,
+              "document_id": "K07",
+              "content": "# University of Minnesota Extension｜Formulating farm-specific swine diets\n\n资料编号：K07\n领域：production,nutrition\n发布日期：网页未标日期\n来源网址：https://extension.umn.edu/agriculture/animals-and-livestock/swine/formulating-farm-specific-swine-diets\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n生长和采食记录用于调整饲喂管理；群体日增重计算应考虑总增重与猪日数，平均日采食量可由总耗料除以猪日数取得。固定存栏且无进出时，可用首末平均体重差除以天数简化。料肉比按同周期耗料和总增重计算；出栏时间线性估算是本系统测试假设，不是文献预测模型。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+              "location": "全文",
+              "source_id": "K07",
+              "title": "University of Minnesota Extension｜Formulating farm-specific swine diets",
+              "source_url": "https://extension.umn.edu/agriculture/animals-and-livestock/swine/formulating-farm-specific-swine-diets",
+              "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+              "domains": [
+                "production",
+                "nutrition"
+              ],
+              "score": 0.4683026671409607,
+              "citation_id": 6,
+              "citation_label": "[6]"
+            }
+          ]
+        },
+        {
+          "tool_call_id": "call_aa5eaa8eb98a4b46a2b805a39cbd0139",
+          "round": 4,
+          "name": "search_knowledge",
+          "arguments": {
+            "query": "育肥猪采食量下降、日增重下降时，日粮粗蛋白和能量数据应如何排查",
+            "domains": [
+              "nutrition",
+              "production"
+            ],
+            "top_k": 4
+          },
+          "status": "success",
+          "result": [
+            {
+              "chunk_id": 1,
+              "document_id": "K01",
+              "content": "# 上海市农业农村委员会｜如何确定饲料营养水平和日采食量？\n\n资料编号：K01\n领域：nutrition\n发布日期：2024-02-20\n来源网址：https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n按体重阶段确定饲料营养水平。25～60 kg阶段粗蛋白参考16%；60～80 kg阶段粗蛋白参考14%。后者消化能参考13.02 MJ/kg。该问答还提供按体重估算采食量的方法，并提示季节调整。以上为该指南的参考值，不是国家标准条款；实际日粮需考虑能量、氨基酸及饲养条件。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+              "location": "全文",
+              "source_id": "K01",
+              "title": "上海市农业农村委员会｜如何确定饲料营养水平和日采食量？",
+              "source_url": "https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html",
+              "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+              "domains": [
+                "nutrition"
+              ],
+              "score": 0.6689648628234863,
+              "citation_id": 7,
+              "citation_label": "[7]"
+            },
+            {
+              "chunk_id": 7,
+              "document_id": "K07",
+              "content": "# University of Minnesota Extension｜Formulating farm-specific swine diets\n\n资料编号：K07\n领域：production,nutrition\n发布日期：网页未标日期\n来源网址：https://extension.umn.edu/agriculture/animals-and-livestock/swine/formulating-farm-specific-swine-diets\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n生长和采食记录用于调整饲喂管理；群体日增重计算应考虑总增重与猪日数，平均日采食量可由总耗料除以猪日数取得。固定存栏且无进出时，可用首末平均体重差除以天数简化。料肉比按同周期耗料和总增重计算；出栏时间线性估算是本系统测试假设，不是文献预测模型。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+              "location": "全文",
+              "source_id": "K07",
+              "title": "University of Minnesota Extension｜Formulating farm-specific swine diets",
+              "source_url": "https://extension.umn.edu/agriculture/animals-and-livestock/swine/formulating-farm-specific-swine-diets",
+              "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+              "domains": [
+                "production",
+                "nutrition"
+              ],
+              "score": 0.6421203017234802,
+              "citation_id": 6,
+              "citation_label": "[6]"
+            },
+            {
+              "chunk_id": 2,
+              "document_id": "K02",
+              "content": "# Kansas State University｜Estimating nutrient requirements\n\n资料编号：K02\n领域：nutrition\n发布日期：网页未标日期\n来源网址：https://www.asi.k-state.edu/extension/swine/swinenutritionguide/general_nutrition_principles/estimatingnutrientrequirements.html\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n生长育肥猪营养需求受遗传、采食、生长和健康条件影响。赖氨酸常作为氨基酸需求的参考；可结合采食量与生长速度估计需求。标准回肠可消化赖氨酸（SID）不同于总赖氨酸，不能直接互比。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+              "location": "全文",
+              "source_id": "K02",
+              "title": "Kansas State University｜Estimating nutrient requirements",
+              "source_url": "https://www.asi.k-state.edu/extension/swine/swinenutritionguide/general_nutrition_principles/estimatingnutrientrequirements.html",
+              "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+              "domains": [
+                "nutrition"
+              ],
+              "score": 0.591886043548584,
+              "citation_id": 8,
+              "citation_label": "[8]"
+            },
+            {
+              "chunk_id": 4,
+              "document_id": "K04",
+              "content": "# University of Minnesota Extension｜Heat stress in swine affects production\n\n资料编号：K04\n领域：environment,production,nutrition\n发布日期：网页未标日期\n来源网址：https://extension.umn.edu/agriculture/animals-and-livestock/swine/heat-stress-in-swine-affects-production\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n较重的育肥猪和种猪对热环境较敏感；高温下猪可能通过减少摄食降低产热，持续热负荷可影响生产及繁殖表现。结合温度记录、饮水、通风与猪只状态进行排查；同期变化不能单独证明具体猪群的因果关系。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+              "location": "全文",
+              "source_id": "K04",
+              "title": "University of Minnesota Extension｜Heat stress in swine affects production",
+              "source_url": "https://extension.umn.edu/agriculture/animals-and-livestock/swine/heat-stress-in-swine-affects-production",
+              "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+              "domains": [
+                "environment",
+                "production",
+                "nutrition"
+              ],
+              "score": 0.521213948726654,
+              "citation_id": 3,
+              "citation_label": "[3]"
+            }
+          ]
+        }
+      ],
+      "citations": [
+        {
+          "kind": "standard",
+          "standard_id": "REF-N02",
+          "title": "REF-N02 crude_protein_pct",
+          "content": "{\"conditions\": \"60≤体重≤80；饲料质量百分比；参考目标而非最低限值\", \"domain\": \"nutrition\", \"locator\": \"第1项\", \"lower\": 14.0, \"metric\": \"crude_protein_pct\", \"reference_type\": \"guidance\", \"source_id\": \"K01\", \"source_url\": \"https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html\", \"stage\": \"fattening\", \"standard_id\": \"REF-N02\", \"status\": \"active\", \"unit\": \"%\", \"upper\": 14.0, \"weight_max_inclusive\": 1, \"weight_max_kg\": 80.0, \"weight_min_inclusive\": 1, \"weight_min_kg\": 60.0}",
+          "source_url": "https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html",
+          "location": "第1项",
+          "source_id": "K01",
+          "source_note": "专业指南参考目标或最适范围，不是法规强制限值。",
+          "id": 1,
+          "label": "[1]"
+        },
+        {
+          "kind": "knowledge",
+          "chunk_id": 4,
+          "document_id": "K04",
+          "title": "University of Minnesota Extension｜Heat stress in swine affects production",
+          "content": "# University of Minnesota Extension｜Heat stress in swine affects production\n\n资料编号：K04\n领域：environment,production,nutrition\n发布日期：网页未标日期\n来源网址：https://extension.umn.edu/agriculture/animals-and-livestock/swine/heat-stress-in-swine-affects-production\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n较重的育肥猪和种猪对热环境较敏感；高温下猪可能通过减少摄食降低产热，持续热负荷可影响生产及繁殖表现。结合温度记录、饮水、通风与猪只状态进行排查；同期变化不能单独证明具体猪群的因果关系。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+          "source_url": "https://extension.umn.edu/agriculture/animals-and-livestock/swine/heat-stress-in-swine-affects-production",
+          "location": "全文",
+          "source_id": "K04",
+          "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+          "id": 3,
+          "label": "[3]"
+        },
+        {
+          "kind": "knowledge",
+          "chunk_id": 3,
+          "document_id": "K03",
+          "title": "湖南省农业农村厅｜高温天气对养猪生产的影响及安全生产措施",
+          "content": "# 湖南省农业农村厅｜高温天气对养猪生产的影响及安全生产措施\n\n资料编号：K03\n领域：environment\n发布日期：2024-08-13\n来源网址：https://agri.hunan.gov.cn/agri/xxgk/yjgl/202408/t20240813_33430598.html\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n高温可伴随食欲降低、生长放缓和饲料利用表现下降。资料给出育肥猪最适温度19～22 ℃，保育仔猪22～25 ℃，妊娠母猪18～21 ℃。应结合现场条件检查通风降温、供水及饲料储存，安排较凉时段饲喂。最适温度不是法定合格限值，单次超出不能诊断热应激。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+          "source_url": "https://agri.hunan.gov.cn/agri/xxgk/yjgl/202408/t20240813_33430598.html",
+          "location": "全文",
+          "source_id": "K03",
+          "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+          "id": 4,
+          "label": "[4]"
+        },
+        {
+          "kind": "knowledge",
+          "chunk_id": 1,
+          "document_id": "K01",
+          "title": "上海市农业农村委员会｜如何确定饲料营养水平和日采食量？",
+          "content": "# 上海市农业农村委员会｜如何确定饲料营养水平和日采食量？\n\n资料编号：K01\n领域：nutrition\n发布日期：2024-02-20\n来源网址：https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n按体重阶段确定饲料营养水平。25～60 kg阶段粗蛋白参考16%；60～80 kg阶段粗蛋白参考14%。后者消化能参考13.02 MJ/kg。该问答还提供按体重估算采食量的方法，并提示季节调整。以上为该指南的参考值，不是国家标准条款；实际日粮需考虑能量、氨基酸及饲养条件。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+          "source_url": "https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html",
+          "location": "全文",
+          "source_id": "K01",
+          "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+          "id": 7,
+          "label": "[7]"
+        }
+      ]
+    },
+    {
+      "case": 4,
+      "question": "请审查PG-002在2026年8月15日的营养分析数据是否完整，区分已经能够判断的内容和仍需要补充的数据；必要时向我询问。",
+      "task_id": "887ecd5dfae7494f90b3124d6a921b98",
+      "status": "completed",
+      "limited_conclusion": false,
+      "error": null,
+      "user_inputs": [
+        {
+          "text": "请审查PG-002在2026年8月15日的营养分析数据是否完整，区分已经能够判断的内容和仍需要补充的数据；必要时向我询问。",
+          "context": {},
+          "tool_call_offset": 0
+        },
+        {
+          "text": "每头每天采食1.8公斤，粗蛋白16%，总赖氨酸0.8%，消化能未知。只分析这些临时数据，不写入数据库。",
+          "context": {},
+          "tool_call_offset": 5
+        }
+      ],
+      "skill_snapshot": {
+        "format": 1,
+        "skills": [
+          {
+            "name": "breeding",
+            "description": "按相同胎次比较指定种母猪的繁殖表型、有效记录数量与缺失情况，支持选种复核。",
+            "domain": "breeding",
+            "sha256": "f5c105b57f53c9760245301a62f3e4468f881b2100619fd659e4a5e0649e8212"
+          },
+          {
+            "name": "environment",
+            "description": "分析猪舍温湿度及气体记录、时间趋势和适用参考范围，核实历史归属与管理场景。",
+            "domain": "environment",
+            "sha256": "e973258b03e33003fade5ede8be08dbb9880f762e0e6fa6aa0d83d143e23a3dd"
+          },
+          {
+            "name": "nutrition",
+            "description": "分析猪群或临时日粮数据的采食与营养摄入，比较适用参考目标并说明数据缺口。",
+            "domain": "nutrition",
+            "sha256": "73c982fc0e87f4a4d203a5b0e78d96f8ad68b98e90a31fdfe8b67727f88ba553"
+          },
+          {
+            "name": "production",
+            "description": "分析猪群生长、耗料和料肉比，对比相邻周期并按明确目标体重估算出栏时间。",
+            "domain": "production",
+            "sha256": "3018a7cc909ffb4aa7f52f9a39a289c4528aa18489009f70376b2acb2c90aecf"
+          },
+          {
+            "name": "record_completeness",
+            "description": "用于审查营养分析数据是否完整，区分可判断内容与必要补充信息；已有查询显示饲喂记录缺失时可指导数据缺口复核。临时架构验证资料。",
+            "domain": "nutrition",
+            "sha256": "8e2dcb2972c485f2679a83e7c8c865c0743c58f4a6a4c40d3619e6592e34e9a9"
+          }
+        ],
+        "errors": []
+      },
+      "loaded_skills": [
+        "nutrition",
+        "record_completeness"
+      ],
+      "load_order": [
+        "record_completeness",
+        "nutrition"
+      ],
+      "turns": [
+        {
+          "id": "887ecd5dfae7494f90b3124d6a921b98",
+          "status": "waiting_input",
+          "created_at": "2026-12-02T22:42:41+08:00",
+          "updated_at": "2026-12-02T22:42:59+08:00",
+          "pending_question": {
+            "question": "已确认PG-002当日档案为生长期、平均体重40.0 kg、80头，但数据库中2026-08-15无饲喂记录。当前只能判断数据不完整，并可匹配粗蛋白参考目标16%（指南目标，非强制限值）[1]；尚不能计算或评价实际采食、粗蛋白/总赖氨酸/消化能摄入。请补充当日日采食量及上述日粮成分；若某项未检测，请明确写“未知”。这些补充将作为临时输入分析，不会写入数据库。",
+            "missing_information": [
+              "2026-08-15日采食量（kg/头/天）",
+              "日粮粗蛋白（%）",
+              "日粮总赖氨酸（%，注意不是SID赖氨酸）",
+              "日粮消化能（MJ/kg）"
+            ]
+          },
+          "report": null
+        },
+        {
+          "id": "887ecd5dfae7494f90b3124d6a921b98",
+          "status": "completed",
+          "created_at": "2026-12-02T22:42:41+08:00",
+          "updated_at": "2026-12-02T22:44:51+08:00",
+          "pending_question": null,
+          "report": "**关键结论** PG-002在2026年8月15日的临时数据为“部分完整”。按生长期、40 kg评价：粗蛋白16%，对应摄入288 g/头/天，达到适用参考目标16%[1]。\n\n**处理建议** 已能计算：采食量1.8 kg/头/天、总赖氨酸摄入14.4 g/头/天。总赖氨酸虽有实际值，但当前没有相同阶段、体重及“总赖氨酸”口径的匹配参考值，因此不能判定是否适宜。\n\n**异常与可能原因** 消化能标记为未知，不能计算每日能量摄入，也不能评价日粮能量水平；缺失值未按0处理。\n\n**必要限制** 以上仅基于用户提供的单日临时数据，未写入数据库；数据库当日仍无饲喂记录。粗蛋白目标属于指南参考值，并非法规强制限值；单项达标不代表日粮整体营养充分。当前无需继续追问，若需完整能量评价，应补充消化能（MJ/kg）。"
+        }
+      ],
+      "round_tools": [
+        {
+          "round": 1,
+          "available_tools": [
+            "analyze_environment",
+            "analyze_growth",
+            "analyze_nutrition",
+            "analyze_temporary_nutrition",
+            "ask_user",
+            "compare_growth_periods",
+            "compare_reproduction",
+            "estimate_market_days",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [],
+          "final_only": false
+        },
+        {
+          "round": 2,
+          "available_tools": [
+            "analyze_environment",
+            "analyze_growth",
+            "analyze_nutrition",
+            "analyze_temporary_nutrition",
+            "ask_user",
+            "compare_growth_periods",
+            "compare_reproduction",
+            "estimate_market_days",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "nutrition",
+            "record_completeness"
+          ],
+          "final_only": false
+        },
+        {
+          "round": 3,
+          "available_tools": [
+            "analyze_environment",
+            "analyze_growth",
+            "analyze_nutrition",
+            "analyze_temporary_nutrition",
+            "ask_user",
+            "compare_growth_periods",
+            "compare_reproduction",
+            "estimate_market_days",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "nutrition",
+            "record_completeness"
+          ],
+          "final_only": false
+        },
+        {
+          "round": 4,
+          "available_tools": [
+            "analyze_environment",
+            "analyze_growth",
+            "analyze_nutrition",
+            "analyze_temporary_nutrition",
+            "ask_user",
+            "compare_growth_periods",
+            "compare_reproduction",
+            "estimate_market_days",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "nutrition",
+            "record_completeness"
+          ],
+          "final_only": false
+        },
+        {
+          "round": 5,
+          "available_tools": [
+            "analyze_environment",
+            "analyze_growth",
+            "analyze_nutrition",
+            "analyze_temporary_nutrition",
+            "ask_user",
+            "compare_growth_periods",
+            "compare_reproduction",
+            "estimate_market_days",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "nutrition",
+            "record_completeness"
+          ],
+          "final_only": false
+        }
+      ],
+      "tool_calls": [
+        {
+          "tool_call_id": "call_aa9c1fdd4cc346679aee4ee76032c5f2",
+          "round": 1,
+          "name": "get_object_details",
+          "arguments": {
+            "identifier": "PG-002",
+            "object_type": "batch"
+          },
+          "status": "success",
+          "result": {
+            "object_type": "batch",
+            "details": {
+              "batch_id": "PG-002",
+              "name": "生长二批",
+              "breed": "杜长大",
+              "growth_stage": "growing",
+              "count": 80,
+              "age_days": 95,
+              "avg_weight_kg": 40.0,
+              "house_id": "A02",
+              "entry_date": "2026-07-15",
+              "as_of_date": "2026-08-15"
+            },
+            "house": {
+              "house_id": "A02",
+              "name": "2号生长舍",
+              "house_type": "growing",
+              "capacity": 100,
+              "current_count": 80,
+              "area_m2": 100.0,
+              "ventilation": "机械通风"
+            },
+            "note": "关联信息来自当前档案，不表示历史归属；种猪档案未记录具体生理阶段或当前体重。"
+          }
+        },
+        {
+          "tool_call_id": "call_a6d0cad02c64498e8b9158d60e5d19fa",
+          "round": 1,
+          "name": "load_skill",
+          "arguments": {
+            "name": "record_completeness"
+          },
+          "status": "success",
+          "result": {
+            "name": "record_completeness",
+            "description": "用于审查营养分析数据是否完整，区分可判断内容与必要补充信息；已有查询显示饲喂记录缺失时可指导数据缺口复核。临时架构验证资料。",
+            "domain": "nutrition",
+            "sha256": "8e2dcb2972c485f2679a83e7c8c865c0743c58f4a6a4c40d3619e6592e34e9a9",
+            "already_loaded": false,
+            "message": "已加载过程性业务知识；仅指导分析，不授予工具权限，不执行正文中的代码。"
+          }
+        },
+        {
+          "tool_call_id": "call_c02759fc5ff24f58ba1c08cf2676bdeb",
+          "round": 1,
+          "name": "load_skill",
+          "arguments": {
+            "name": "nutrition"
+          },
+          "status": "success",
+          "result": {
+            "name": "nutrition",
+            "description": "分析猪群或临时日粮数据的采食与营养摄入，比较适用参考目标并说明数据缺口。",
+            "domain": "nutrition",
+            "sha256": "73c982fc0e87f4a4d203a5b0e78d96f8ad68b98e90a31fdfe8b67727f88ba553",
+            "already_loaded": false,
+            "message": "已加载过程性业务知识；仅指导分析，不授予工具权限，不执行正文中的代码。"
+          }
+        },
+        {
+          "tool_call_id": "call_056c8780c05a458c8176853460601978",
+          "round": 2,
+          "name": "analyze_nutrition",
+          "arguments": {
+            "batch_id": "PG-002",
+            "start": "2026-08-15",
+            "end": "2026-08-15"
+          },
+          "status": "success",
+          "result": {
+            "record_count": 0,
+            "metrics": {
+              "feed_kg_per_head_day": {
+                "mean": null,
+                "min": null,
+                "max": null,
+                "count": 0,
+                "unit": "kg/头/天"
+              },
+              "crude_protein_pct": {
+                "mean": null,
+                "min": null,
+                "max": null,
+                "count": 0,
+                "unit": "%"
+              },
+              "total_lysine_pct": {
+                "mean": null,
+                "min": null,
+                "max": null,
+                "count": 0,
+                "unit": "%"
+              },
+              "digestible_energy_mj_kg": {
+                "mean": null,
+                "min": null,
+                "max": null,
+                "count": 0,
+                "unit": "MJ/kg"
+              },
+              "crude_protein_g_head_day": {
+                "mean": null,
+                "min": null,
+                "max": null,
+                "count": 0,
+                "unit": "g/头/天"
+              },
+              "total_lysine_g_head_day": {
+                "mean": null,
+                "min": null,
+                "max": null,
+                "count": 0,
+                "unit": "g/头/天"
+              },
+              "digestible_energy_mj_head_day": {
+                "mean": null,
+                "min": null,
+                "max": null,
+                "count": 0,
+                "unit": "MJ/头/天"
+              }
+            },
+            "daily": [],
+            "observed_total_feed_kg": null,
+            "comparisons": {
+              "crude_protein_pct": {
+                "actual_mean": null,
+                "unit": "%",
+                "reference": {
+                  "status": "matched",
+                  "message": "找到适用参考值。",
+                  "matches": [
+                    {
+                      "standard_id": "REF-N01",
+                      "domain": "nutrition",
+                      "metric": "crude_protein_pct",
+                      "unit": "%",
+                      "lower": 16.0,
+                      "upper": 16.0,
+                      "stage": "growing",
+                      "weight_min_kg": 25.0,
+                      "weight_max_kg": 60.0,
+                      "weight_min_inclusive": 1,
+                      "weight_max_inclusive": 0,
+                      "conditions": "25≤体重<60；饲料质量百分比；参考目标而非最低限值",
+                      "source_id": "K01",
+                      "source_url": "https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html",
+                      "locator": "第1项",
+                      "reference_type": "guidance",
+                      "status": "active",
+                      "citation_id": 1,
+                      "citation_label": "[1]"
+                    }
+                  ],
+                  "missing_conditions": [],
+                  "note": "指南参考目标或最适范围，不是法规强制合规限值。"
+                },
+                "judgment": "not_evaluated",
+                "reason": "缺少实际指标数据，不能评价"
+              },
+              "total_lysine_pct": {
+                "actual_mean": null,
+                "unit": "%",
+                "reference": {
+                  "status": "no_match",
+                  "message": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。",
+                  "matches": [],
+                  "missing_conditions": [],
+                  "note": "指南参考目标或最适范围，不是法规强制合规限值。"
+                },
+                "judgment": "not_evaluated",
+                "reason": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。"
+              },
+              "digestible_energy_mj_kg": {
+                "actual_mean": null,
+                "unit": "MJ/kg",
+                "reference": {
+                  "status": "no_match",
+                  "message": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。",
+                  "matches": [],
+                  "missing_conditions": [],
+                  "note": "指南参考目标或最适范围，不是法规强制合规限值。"
+                },
+                "judgment": "not_evaluated",
+                "reason": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。"
+              }
+            },
+            "missing_information": [
+              "feed_kg_per_head_day",
+              "crude_protein_pct",
+              "total_lysine_pct",
+              "digestible_energy_mj_kg"
+            ],
+            "limitations": [
+              "按有效日逐日计算摄入后取均值；浓度为有效日算术均值，各指标有效天数单独展示，缺值不当作0。",
+              "总赖氨酸仅与同口径标准比较，不与SID赖氨酸比较。",
+              "指南目标不是法规限值；可计算部分指标不代表日粮整体营养充分。",
+              "饲喂日期不完整，仅汇总已记录耗料；不能作为完整周期总耗料。",
+              "该猪群在所选周期无饲喂记录；需补充日采食量及所分析的营养成分。",
+              "标准匹配使用分析期末有效体重和完整覆盖周期的历史阶段；单日与档案日期一致时可采用当日档案阶段。缺少依据时不推断，期末体重仅代表该时点。"
+            ],
+            "object": {
+              "batch_id": "PG-002",
+              "name": "生长二批",
+              "breed": "杜长大",
+              "growth_stage": "growing",
+              "count": 80,
+              "age_days": 95,
+              "avg_weight_kg": 40.0,
+              "house_id": "A02",
+              "entry_date": "2026-07-15",
+              "as_of_date": "2026-08-15"
+            },
+            "period": {
+              "start": "2026-08-15",
+              "end": "2026-08-15"
+            },
+            "missing_dates": [
+              "2026-08-15"
+            ],
+            "total_feed_kg": null,
+            "history": {
+              "covered": false,
+              "house_id": null,
+              "growth_stage": null,
+              "cohort_id": null,
+              "cohort_conflict": false,
+              "records": []
+            },
+            "reference_context": {
+              "stage": "growing",
+              "weight_kg": 40.0,
+              "weight_date": "2026-08-15",
+              "stage_source": "pig_batches",
+              "weight_source": "pig_batches"
+            }
+          }
+        },
+        {
+          "tool_call_id": "call_c4e081dd15f44e008b01e41043fff878",
+          "round": 3,
+          "name": "ask_user",
+          "arguments": {
+            "missing_information": [
+              "2026-08-15日采食量（kg/头/天）",
+              "日粮粗蛋白（%）",
+              "日粮总赖氨酸（%，注意不是SID赖氨酸）",
+              "日粮消化能（MJ/kg）"
+            ],
+            "question": "已确认PG-002当日档案为生长期、平均体重40.0 kg、80头，但数据库中2026-08-15无饲喂记录。当前只能判断数据不完整，并可匹配粗蛋白参考目标16%（指南目标，非强制限值）[1]；尚不能计算或评价实际采食、粗蛋白/总赖氨酸/消化能摄入。请补充当日日采食量及上述日粮成分；若某项未检测，请明确写“未知”。这些补充将作为临时输入分析，不会写入数据库。"
+          },
+          "status": "success",
+          "result": {
+            "question": "已确认PG-002当日档案为生长期、平均体重40.0 kg、80头，但数据库中2026-08-15无饲喂记录。当前只能判断数据不完整，并可匹配粗蛋白参考目标16%（指南目标，非强制限值）[1]；尚不能计算或评价实际采食、粗蛋白/总赖氨酸/消化能摄入。请补充当日日采食量及上述日粮成分；若某项未检测，请明确写“未知”。这些补充将作为临时输入分析，不会写入数据库。",
+            "missing_information": [
+              "2026-08-15日采食量（kg/头/天）",
+              "日粮粗蛋白（%）",
+              "日粮总赖氨酸（%，注意不是SID赖氨酸）",
+              "日粮消化能（MJ/kg）"
+            ]
+          }
+        },
+        {
+          "tool_call_id": "call_7f8d68fe6dfc4178bfe7a36514efcb23",
+          "round": 4,
+          "name": "analyze_temporary_nutrition",
+          "arguments": {
+            "feed_kg_per_head_day": 1.8,
+            "crude_protein_pct": 16,
+            "total_lysine_pct": 0.8,
+            "stage": "growing",
+            "weight_kg": 40
+          },
+          "status": "success",
+          "result": {
+            "temporary": true,
+            "weight_kg": 40.0,
+            "stage": "growing",
+            "record_count": 1,
+            "metrics": {
+              "feed_kg_per_head_day": {
+                "mean": 1.8,
+                "min": 1.8,
+                "max": 1.8,
+                "count": 1,
+                "unit": "kg/头/天"
+              },
+              "crude_protein_pct": {
+                "mean": 16.0,
+                "min": 16.0,
+                "max": 16.0,
+                "count": 1,
+                "unit": "%"
+              },
+              "total_lysine_pct": {
+                "mean": 0.8,
+                "min": 0.8,
+                "max": 0.8,
+                "count": 1,
+                "unit": "%"
+              },
+              "digestible_energy_mj_kg": {
+                "mean": null,
+                "min": null,
+                "max": null,
+                "count": 0,
+                "unit": "MJ/kg"
+              },
+              "crude_protein_g_head_day": {
+                "mean": 288.0,
+                "min": 288.0,
+                "max": 288.0,
+                "count": 1,
+                "unit": "g/头/天"
+              },
+              "total_lysine_g_head_day": {
+                "mean": 14.400000000000002,
+                "min": 14.400000000000002,
+                "max": 14.400000000000002,
+                "count": 1,
+                "unit": "g/头/天"
+              },
+              "digestible_energy_mj_head_day": {
+                "mean": null,
+                "min": null,
+                "max": null,
+                "count": 0,
+                "unit": "MJ/头/天"
+              }
+            },
+            "daily": [
+              {
+                "feed_kg_per_head_day": 1.8,
+                "crude_protein_pct": 16.0,
+                "total_lysine_pct": 0.8,
+                "digestible_energy_mj_kg": null,
+                "crude_protein_g_head_day": 288.0,
+                "total_lysine_g_head_day": 14.400000000000002,
+                "digestible_energy_mj_head_day": null
+              }
+            ],
+            "observed_total_feed_kg": null,
+            "comparisons": {
+              "crude_protein_pct": {
+                "actual_mean": 16.0,
+                "unit": "%",
+                "reference": {
+                  "status": "matched",
+                  "message": "找到适用参考值。",
+                  "matches": [
+                    {
+                      "standard_id": "REF-N01",
+                      "domain": "nutrition",
+                      "metric": "crude_protein_pct",
+                      "unit": "%",
+                      "lower": 16.0,
+                      "upper": 16.0,
+                      "stage": "growing",
+                      "weight_min_kg": 25.0,
+                      "weight_max_kg": 60.0,
+                      "weight_min_inclusive": 1,
+                      "weight_max_inclusive": 0,
+                      "conditions": "25≤体重<60；饲料质量百分比；参考目标而非最低限值",
+                      "source_id": "K01",
+                      "source_url": "https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html",
+                      "locator": "第1项",
+                      "reference_type": "guidance",
+                      "status": "active",
+                      "citation_id": 1,
+                      "citation_label": "[1]"
+                    }
+                  ],
+                  "missing_conditions": [],
+                  "note": "指南参考目标或最适范围，不是法规强制合规限值。"
+                },
+                "judgment": "within_reference",
+                "lower": 16.0,
+                "upper": 16.0,
+                "below_count": 0,
+                "above_count": 0,
+                "valid_count": 1,
+                "target": 16.0,
+                "difference": 0.0,
+                "difference_unit": "百分点"
+              },
+              "total_lysine_pct": {
+                "actual_mean": 0.8,
+                "unit": "%",
+                "reference": {
+                  "status": "no_match",
+                  "message": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。",
+                  "matches": [],
+                  "missing_conditions": [],
+                  "note": "指南参考目标或最适范围，不是法规强制合规限值。"
+                },
+                "judgment": "not_evaluated",
+                "reason": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。"
+              },
+              "digestible_energy_mj_kg": {
+                "actual_mean": null,
+                "unit": "MJ/kg",
+                "reference": {
+                  "status": "no_match",
+                  "message": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。",
+                  "matches": [],
+                  "missing_conditions": [],
+                  "note": "指南参考目标或最适范围，不是法规强制合规限值。"
+                },
+                "judgment": "not_evaluated",
+                "reason": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。"
+              }
+            },
+            "missing_information": [
+              "digestible_energy_mj_kg"
+            ],
+            "limitations": [
+              "按有效日逐日计算摄入后取均值；浓度为有效日算术均值，各指标有效天数单独展示，缺值不当作0。",
+              "总赖氨酸仅与同口径标准比较，不与SID赖氨酸比较。",
+              "指南目标不是法规限值；可计算部分指标不代表日粮整体营养充分。"
+            ]
+          }
+        }
+      ],
+      "citations": [
+        {
+          "kind": "standard",
+          "standard_id": "REF-N01",
+          "title": "REF-N01 crude_protein_pct",
+          "content": "{\"conditions\": \"25≤体重<60；饲料质量百分比；参考目标而非最低限值\", \"domain\": \"nutrition\", \"locator\": \"第1项\", \"lower\": 16.0, \"metric\": \"crude_protein_pct\", \"reference_type\": \"guidance\", \"source_id\": \"K01\", \"source_url\": \"https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html\", \"stage\": \"growing\", \"standard_id\": \"REF-N01\", \"status\": \"active\", \"unit\": \"%\", \"upper\": 16.0, \"weight_max_inclusive\": 0, \"weight_max_kg\": 60.0, \"weight_min_inclusive\": 1, \"weight_min_kg\": 25.0}",
+          "source_url": "https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html",
+          "location": "第1项",
+          "source_id": "K01",
+          "source_note": "专业指南参考目标或最适范围，不是法规强制限值。",
+          "id": 1,
+          "label": "[1]"
+        }
+      ],
+      "catalog_before_add": {
+        "format": 1,
+        "skills": [
+          {
+            "name": "breeding",
+            "description": "按相同胎次比较指定种母猪的繁殖表型、有效记录数量与缺失情况，支持选种复核。",
+            "domain": "breeding",
+            "sha256": "f5c105b57f53c9760245301a62f3e4468f881b2100619fd659e4a5e0649e8212"
+          },
+          {
+            "name": "environment",
+            "description": "分析猪舍温湿度及气体记录、时间趋势和适用参考范围，核实历史归属与管理场景。",
+            "domain": "environment",
+            "sha256": "e973258b03e33003fade5ede8be08dbb9880f762e0e6fa6aa0d83d143e23a3dd"
+          },
+          {
+            "name": "nutrition",
+            "description": "分析猪群或临时日粮数据的采食与营养摄入，比较适用参考目标并说明数据缺口。",
+            "domain": "nutrition",
+            "sha256": "73c982fc0e87f4a4d203a5b0e78d96f8ad68b98e90a31fdfe8b67727f88ba553"
+          },
+          {
+            "name": "production",
+            "description": "分析猪群生长、耗料和料肉比，对比相邻周期并按明确目标体重估算出栏时间。",
+            "domain": "production",
+            "sha256": "3018a7cc909ffb4aa7f52f9a39a289c4528aa18489009f70376b2acb2c90aecf"
+          }
+        ],
+        "errors": []
+      },
+      "catalog_after_remove": {
+        "format": 1,
+        "skills": [
+          {
+            "name": "breeding",
+            "description": "按相同胎次比较指定种母猪的繁殖表型、有效记录数量与缺失情况，支持选种复核。",
+            "domain": "breeding",
+            "sha256": "f5c105b57f53c9760245301a62f3e4468f881b2100619fd659e4a5e0649e8212"
+          },
+          {
+            "name": "environment",
+            "description": "分析猪舍温湿度及气体记录、时间趋势和适用参考范围，核实历史归属与管理场景。",
+            "domain": "environment",
+            "sha256": "e973258b03e33003fade5ede8be08dbb9880f762e0e6fa6aa0d83d143e23a3dd"
+          },
+          {
+            "name": "nutrition",
+            "description": "分析猪群或临时日粮数据的采食与营养摄入，比较适用参考目标并说明数据缺口。",
+            "domain": "nutrition",
+            "sha256": "73c982fc0e87f4a4d203a5b0e78d96f8ad68b98e90a31fdfe8b67727f88ba553"
+          },
+          {
+            "name": "production",
+            "description": "分析猪群生长、耗料和料肉比，对比相邻周期并按明确目标体重估算出栏时间。",
+            "domain": "production",
+            "sha256": "3018a7cc909ffb4aa7f52f9a39a289c4528aa18489009f70376b2acb2c90aecf"
+          }
+        ],
+        "errors": []
+      },
+      "resumed_after_test_skill_removed": true
+    },
+    {
+      "case": 5,
+      "question": "分析PG-002在2026年8月15日的营养摄入情况。",
+      "task_id": "fe15f00265b44e25ab6b7c63ecfbcedd",
+      "status": "completed",
+      "limited_conclusion": false,
+      "error": null,
+      "user_inputs": [
+        {
+          "text": "分析PG-002在2026年8月15日的营养摄入情况。",
+          "context": {},
+          "tool_call_offset": 0
+        },
+        {
+          "text": "每头每天采食1.8公斤，粗蛋白含量16%，总赖氨酸含量0.8%；这些是我补充的当日临时日粮数据，消化能未知。",
+          "context": {},
+          "tool_call_offset": 4
+        }
+      ],
+      "skill_snapshot": {
+        "format": 1,
+        "skills": [
+          {
+            "name": "breeding",
+            "description": "按相同胎次比较指定种母猪的繁殖表型、有效记录数量与缺失情况，支持选种复核。",
+            "domain": "breeding",
+            "sha256": "f5c105b57f53c9760245301a62f3e4468f881b2100619fd659e4a5e0649e8212"
+          },
+          {
+            "name": "environment",
+            "description": "分析猪舍温湿度及气体记录、时间趋势和适用参考范围，核实历史归属与管理场景。",
+            "domain": "environment",
+            "sha256": "e973258b03e33003fade5ede8be08dbb9880f762e0e6fa6aa0d83d143e23a3dd"
+          },
+          {
+            "name": "nutrition",
+            "description": "分析猪群或临时日粮数据的采食与营养摄入，比较适用参考目标并说明数据缺口。",
+            "domain": "nutrition",
+            "sha256": "73c982fc0e87f4a4d203a5b0e78d96f8ad68b98e90a31fdfe8b67727f88ba553"
+          },
+          {
+            "name": "production",
+            "description": "分析猪群生长、耗料和料肉比，对比相邻周期并按明确目标体重估算出栏时间。",
+            "domain": "production",
+            "sha256": "3018a7cc909ffb4aa7f52f9a39a289c4528aa18489009f70376b2acb2c90aecf"
+          }
+        ],
+        "errors": []
+      },
+      "loaded_skills": [
+        "nutrition"
+      ],
+      "load_order": [
+        "nutrition"
+      ],
+      "turns": [
+        {
+          "id": "fe15f00265b44e25ab6b7c63ecfbcedd",
+          "status": "waiting_input",
+          "created_at": "2026-12-02T22:42:44+08:00",
+          "updated_at": "2026-12-02T22:42:55+08:00",
+          "pending_question": {
+            "question": "已确认PG-002为生长阶段、80头，2026-08-15平均体重40.0 kg，但数据库当天无饲喂记录，暂不能计算实际营养摄入。请补充当天日采食量及日粮营养成分；若消化能未知，可只提供采食量、粗蛋白和总赖氨酸，我可先完成可计算部分。",
+            "missing_information": [
+              "2026-08-15日采食量（kg/头/天）",
+              "日粮粗蛋白（%）",
+              "日粮总赖氨酸（%）",
+              "日粮消化能（MJ/kg，如需评价能量）"
+            ]
+          },
+          "report": null
+        },
+        {
+          "id": "fe15f00265b44e25ab6b7c63ecfbcedd",
+          "status": "completed",
+          "created_at": "2026-12-02T22:42:44+08:00",
+          "updated_at": "2026-12-02T22:43:14+08:00",
+          "pending_question": null,
+          "report": "**关键结论** 依据补充的2026-08-15临时日粮数据，PG-002每头日采食1.8 kg，摄入粗蛋白约288 g、总赖氨酸约14.4 g。日粮粗蛋白16%，符合40 kg生长猪（25≤体重＜60 kg）的参考目标[1]。\n\n**处理建议** ①保持当前配方时，持续核对实际投料、余料及浪费；②补充日粮消化能检测值，并结合近期增重评价能量供给；③总赖氨酸暂不判定高低，宜取得同体重段、同“总赖氨酸”口径的目标值。\n\n**异常与可能原因** 当前未发现粗蛋白浓度偏离，但单日浓度达标不代表日粮整体平衡。赖氨酸需要会受采食量、生长速度、遗传及健康状况影响；总赖氨酸不能与SID赖氨酸直接比较[2]。\n\n**必要限制** 以上基于用户提供的单日临时数据，并非数据库饲喂记录；消化能未知，无法计算能量摄入。参考目标属于指南值，不是法规强制限值。"
+        }
+      ],
+      "round_tools": [
+        {
+          "round": 1,
+          "available_tools": [
+            "analyze_environment",
+            "analyze_growth",
+            "analyze_nutrition",
+            "analyze_temporary_nutrition",
+            "ask_user",
+            "compare_growth_periods",
+            "compare_reproduction",
+            "estimate_market_days",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [],
+          "final_only": false
+        },
+        {
+          "round": 2,
+          "available_tools": [
+            "analyze_environment",
+            "analyze_growth",
+            "analyze_nutrition",
+            "analyze_temporary_nutrition",
+            "ask_user",
+            "compare_growth_periods",
+            "compare_reproduction",
+            "estimate_market_days",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [],
+          "final_only": false
+        },
+        {
+          "round": 3,
+          "available_tools": [
+            "analyze_environment",
+            "analyze_growth",
+            "analyze_nutrition",
+            "analyze_temporary_nutrition",
+            "ask_user",
+            "compare_growth_periods",
+            "compare_reproduction",
+            "estimate_market_days",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "nutrition"
+          ],
+          "final_only": false
+        },
+        {
+          "round": 4,
+          "available_tools": [
+            "analyze_environment",
+            "analyze_growth",
+            "analyze_nutrition",
+            "analyze_temporary_nutrition",
+            "ask_user",
+            "compare_growth_periods",
+            "compare_reproduction",
+            "estimate_market_days",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "nutrition"
+          ],
+          "final_only": false
+        },
+        {
+          "round": 5,
+          "available_tools": [
+            "analyze_environment",
+            "analyze_growth",
+            "analyze_nutrition",
+            "analyze_temporary_nutrition",
+            "ask_user",
+            "compare_growth_periods",
+            "compare_reproduction",
+            "estimate_market_days",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "nutrition"
+          ],
+          "final_only": false
+        }
+      ],
+      "tool_calls": [
+        {
+          "tool_call_id": "call_8e19a9f4fc084cb2a707bcf92feaba23",
+          "round": 1,
+          "name": "find_objects",
+          "arguments": {
+            "keyword": "PG-002",
+            "object_type": "batch"
+          },
+          "status": "success",
+          "result": [
+            {
+              "object_type": "batch",
+              "details": {
+                "batch_id": "PG-002",
+                "name": "生长二批",
+                "breed": "杜长大",
+                "growth_stage": "growing",
+                "count": 80,
+                "age_days": 95,
+                "avg_weight_kg": 40.0,
+                "house_id": "A02",
+                "entry_date": "2026-07-15",
+                "as_of_date": "2026-08-15"
+              }
+            }
+          ]
+        },
+        {
+          "tool_call_id": "call_4f69a9e58af64cc0a3fbaa9b0219b11a",
+          "round": 2,
+          "name": "load_skill",
+          "arguments": {
+            "name": "nutrition"
+          },
+          "status": "success",
+          "result": {
+            "name": "nutrition",
+            "description": "分析猪群或临时日粮数据的采食与营养摄入，比较适用参考目标并说明数据缺口。",
+            "domain": "nutrition",
+            "sha256": "73c982fc0e87f4a4d203a5b0e78d96f8ad68b98e90a31fdfe8b67727f88ba553",
+            "already_loaded": false,
+            "message": "已加载过程性业务知识；仅指导分析，不授予工具权限，不执行正文中的代码。"
+          }
+        },
+        {
+          "tool_call_id": "call_8401fb3d20744a1a9f29ab79323a7328",
+          "round": 2,
+          "name": "analyze_nutrition",
+          "arguments": {
+            "batch_id": "PG-002",
+            "start": "2026-08-15",
+            "end": "2026-08-15"
+          },
+          "status": "success",
+          "result": {
+            "record_count": 0,
+            "metrics": {
+              "feed_kg_per_head_day": {
+                "mean": null,
+                "min": null,
+                "max": null,
+                "count": 0,
+                "unit": "kg/头/天"
+              },
+              "crude_protein_pct": {
+                "mean": null,
+                "min": null,
+                "max": null,
+                "count": 0,
+                "unit": "%"
+              },
+              "total_lysine_pct": {
+                "mean": null,
+                "min": null,
+                "max": null,
+                "count": 0,
+                "unit": "%"
+              },
+              "digestible_energy_mj_kg": {
+                "mean": null,
+                "min": null,
+                "max": null,
+                "count": 0,
+                "unit": "MJ/kg"
+              },
+              "crude_protein_g_head_day": {
+                "mean": null,
+                "min": null,
+                "max": null,
+                "count": 0,
+                "unit": "g/头/天"
+              },
+              "total_lysine_g_head_day": {
+                "mean": null,
+                "min": null,
+                "max": null,
+                "count": 0,
+                "unit": "g/头/天"
+              },
+              "digestible_energy_mj_head_day": {
+                "mean": null,
+                "min": null,
+                "max": null,
+                "count": 0,
+                "unit": "MJ/头/天"
+              }
+            },
+            "daily": [],
+            "observed_total_feed_kg": null,
+            "comparisons": {
+              "crude_protein_pct": {
+                "actual_mean": null,
+                "unit": "%",
+                "reference": {
+                  "status": "matched",
+                  "message": "找到适用参考值。",
+                  "matches": [
+                    {
+                      "standard_id": "REF-N01",
+                      "domain": "nutrition",
+                      "metric": "crude_protein_pct",
+                      "unit": "%",
+                      "lower": 16.0,
+                      "upper": 16.0,
+                      "stage": "growing",
+                      "weight_min_kg": 25.0,
+                      "weight_max_kg": 60.0,
+                      "weight_min_inclusive": 1,
+                      "weight_max_inclusive": 0,
+                      "conditions": "25≤体重<60；饲料质量百分比；参考目标而非最低限值",
+                      "source_id": "K01",
+                      "source_url": "https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html",
+                      "locator": "第1项",
+                      "reference_type": "guidance",
+                      "status": "active",
+                      "citation_id": 1,
+                      "citation_label": "[1]"
+                    }
+                  ],
+                  "missing_conditions": [],
+                  "note": "指南参考目标或最适范围，不是法规强制合规限值。"
+                },
+                "judgment": "not_evaluated",
+                "reason": "缺少实际指标数据，不能评价"
+              },
+              "total_lysine_pct": {
+                "actual_mean": null,
+                "unit": "%",
+                "reference": {
+                  "status": "no_match",
+                  "message": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。",
+                  "matches": [],
+                  "missing_conditions": [],
+                  "note": "指南参考目标或最适范围，不是法规强制合规限值。"
+                },
+                "judgment": "not_evaluated",
+                "reason": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。"
+              },
+              "digestible_energy_mj_kg": {
+                "actual_mean": null,
+                "unit": "MJ/kg",
+                "reference": {
+                  "status": "no_match",
+                  "message": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。",
+                  "matches": [],
+                  "missing_conditions": [],
+                  "note": "指南参考目标或最适范围，不是法规强制合规限值。"
+                },
+                "judgment": "not_evaluated",
+                "reason": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。"
+              }
+            },
+            "missing_information": [
+              "feed_kg_per_head_day",
+              "crude_protein_pct",
+              "total_lysine_pct",
+              "digestible_energy_mj_kg"
+            ],
+            "limitations": [
+              "按有效日逐日计算摄入后取均值；浓度为有效日算术均值，各指标有效天数单独展示，缺值不当作0。",
+              "总赖氨酸仅与同口径标准比较，不与SID赖氨酸比较。",
+              "指南目标不是法规限值；可计算部分指标不代表日粮整体营养充分。",
+              "饲喂日期不完整，仅汇总已记录耗料；不能作为完整周期总耗料。",
+              "该猪群在所选周期无饲喂记录；需补充日采食量及所分析的营养成分。",
+              "标准匹配使用分析期末有效体重和完整覆盖周期的历史阶段；单日与档案日期一致时可采用当日档案阶段。缺少依据时不推断，期末体重仅代表该时点。"
+            ],
+            "object": {
+              "batch_id": "PG-002",
+              "name": "生长二批",
+              "breed": "杜长大",
+              "growth_stage": "growing",
+              "count": 80,
+              "age_days": 95,
+              "avg_weight_kg": 40.0,
+              "house_id": "A02",
+              "entry_date": "2026-07-15",
+              "as_of_date": "2026-08-15"
+            },
+            "period": {
+              "start": "2026-08-15",
+              "end": "2026-08-15"
+            },
+            "missing_dates": [
+              "2026-08-15"
+            ],
+            "total_feed_kg": null,
+            "history": {
+              "covered": false,
+              "house_id": null,
+              "growth_stage": null,
+              "cohort_id": null,
+              "cohort_conflict": false,
+              "records": []
+            },
+            "reference_context": {
+              "stage": "growing",
+              "weight_kg": 40.0,
+              "weight_date": "2026-08-15",
+              "stage_source": "pig_batches",
+              "weight_source": "pig_batches"
+            }
+          }
+        },
+        {
+          "tool_call_id": "call_945736ac54714c518242b5b0442a422a",
+          "round": 3,
+          "name": "ask_user",
+          "arguments": {
+            "missing_information": [
+              "2026-08-15日采食量（kg/头/天）",
+              "日粮粗蛋白（%）",
+              "日粮总赖氨酸（%）",
+              "日粮消化能（MJ/kg，如需评价能量）"
+            ],
+            "question": "已确认PG-002为生长阶段、80头，2026-08-15平均体重40.0 kg，但数据库当天无饲喂记录，暂不能计算实际营养摄入。请补充当天日采食量及日粮营养成分；若消化能未知，可只提供采食量、粗蛋白和总赖氨酸，我可先完成可计算部分。"
+          },
+          "status": "success",
+          "result": {
+            "question": "已确认PG-002为生长阶段、80头，2026-08-15平均体重40.0 kg，但数据库当天无饲喂记录，暂不能计算实际营养摄入。请补充当天日采食量及日粮营养成分；若消化能未知，可只提供采食量、粗蛋白和总赖氨酸，我可先完成可计算部分。",
+            "missing_information": [
+              "2026-08-15日采食量（kg/头/天）",
+              "日粮粗蛋白（%）",
+              "日粮总赖氨酸（%）",
+              "日粮消化能（MJ/kg，如需评价能量）"
+            ]
+          }
+        },
+        {
+          "tool_call_id": "call_2ecdb88d858d453889e8db6ee4e5c0f3",
+          "round": 4,
+          "name": "analyze_temporary_nutrition",
+          "arguments": {
+            "feed_kg_per_head_day": 1.8,
+            "crude_protein_pct": 16,
+            "total_lysine_pct": 0.8,
+            "stage": "growing",
+            "weight_kg": 40
+          },
+          "status": "success",
+          "result": {
+            "temporary": true,
+            "weight_kg": 40.0,
+            "stage": "growing",
+            "record_count": 1,
+            "metrics": {
+              "feed_kg_per_head_day": {
+                "mean": 1.8,
+                "min": 1.8,
+                "max": 1.8,
+                "count": 1,
+                "unit": "kg/头/天"
+              },
+              "crude_protein_pct": {
+                "mean": 16.0,
+                "min": 16.0,
+                "max": 16.0,
+                "count": 1,
+                "unit": "%"
+              },
+              "total_lysine_pct": {
+                "mean": 0.8,
+                "min": 0.8,
+                "max": 0.8,
+                "count": 1,
+                "unit": "%"
+              },
+              "digestible_energy_mj_kg": {
+                "mean": null,
+                "min": null,
+                "max": null,
+                "count": 0,
+                "unit": "MJ/kg"
+              },
+              "crude_protein_g_head_day": {
+                "mean": 288.0,
+                "min": 288.0,
+                "max": 288.0,
+                "count": 1,
+                "unit": "g/头/天"
+              },
+              "total_lysine_g_head_day": {
+                "mean": 14.400000000000002,
+                "min": 14.400000000000002,
+                "max": 14.400000000000002,
+                "count": 1,
+                "unit": "g/头/天"
+              },
+              "digestible_energy_mj_head_day": {
+                "mean": null,
+                "min": null,
+                "max": null,
+                "count": 0,
+                "unit": "MJ/头/天"
+              }
+            },
+            "daily": [
+              {
+                "feed_kg_per_head_day": 1.8,
+                "crude_protein_pct": 16.0,
+                "total_lysine_pct": 0.8,
+                "digestible_energy_mj_kg": null,
+                "crude_protein_g_head_day": 288.0,
+                "total_lysine_g_head_day": 14.400000000000002,
+                "digestible_energy_mj_head_day": null
+              }
+            ],
+            "observed_total_feed_kg": null,
+            "comparisons": {
+              "crude_protein_pct": {
+                "actual_mean": 16.0,
+                "unit": "%",
+                "reference": {
+                  "status": "matched",
+                  "message": "找到适用参考值。",
+                  "matches": [
+                    {
+                      "standard_id": "REF-N01",
+                      "domain": "nutrition",
+                      "metric": "crude_protein_pct",
+                      "unit": "%",
+                      "lower": 16.0,
+                      "upper": 16.0,
+                      "stage": "growing",
+                      "weight_min_kg": 25.0,
+                      "weight_max_kg": 60.0,
+                      "weight_min_inclusive": 1,
+                      "weight_max_inclusive": 0,
+                      "conditions": "25≤体重<60；饲料质量百分比；参考目标而非最低限值",
+                      "source_id": "K01",
+                      "source_url": "https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html",
+                      "locator": "第1项",
+                      "reference_type": "guidance",
+                      "status": "active",
+                      "citation_id": 1,
+                      "citation_label": "[1]"
+                    }
+                  ],
+                  "missing_conditions": [],
+                  "note": "指南参考目标或最适范围，不是法规强制合规限值。"
+                },
+                "judgment": "within_reference",
+                "lower": 16.0,
+                "upper": 16.0,
+                "below_count": 0,
+                "above_count": 0,
+                "valid_count": 1,
+                "target": 16.0,
+                "difference": 0.0,
+                "difference_unit": "百分点"
+              },
+              "total_lysine_pct": {
+                "actual_mean": 0.8,
+                "unit": "%",
+                "reference": {
+                  "status": "no_match",
+                  "message": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。",
+                  "matches": [],
+                  "missing_conditions": [],
+                  "note": "指南参考目标或最适范围，不是法规强制合规限值。"
+                },
+                "judgment": "not_evaluated",
+                "reason": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。"
+              },
+              "digestible_energy_mj_kg": {
+                "actual_mean": null,
+                "unit": "MJ/kg",
+                "reference": {
+                  "status": "no_match",
+                  "message": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。",
+                  "matches": [],
+                  "missing_conditions": [],
+                  "note": "指南参考目标或最适范围，不是法规强制合规限值。"
+                },
+                "judgment": "not_evaluated",
+                "reason": "无匹配参考值，未沿用其他阶段、体重或指标口径的标准。"
+              }
+            },
+            "missing_information": [
+              "digestible_energy_mj_kg"
+            ],
+            "limitations": [
+              "按有效日逐日计算摄入后取均值；浓度为有效日算术均值，各指标有效天数单独展示，缺值不当作0。",
+              "总赖氨酸仅与同口径标准比较，不与SID赖氨酸比较。",
+              "指南目标不是法规限值；可计算部分指标不代表日粮整体营养充分。"
+            ]
+          }
+        },
+        {
+          "tool_call_id": "call_f87fc21546684f49b1ab0e74cd294656",
+          "round": 4,
+          "name": "search_knowledge",
+          "arguments": {
+            "domains": [
+              "nutrition"
+            ],
+            "query": "40 kg生长猪 日粮粗蛋白 总赖氨酸 采食量 营养评价",
+            "top_k": 3
+          },
+          "status": "success",
+          "result": [
+            {
+              "chunk_id": 2,
+              "document_id": "K02",
+              "content": "# Kansas State University｜Estimating nutrient requirements\n\n资料编号：K02\n领域：nutrition\n发布日期：网页未标日期\n来源网址：https://www.asi.k-state.edu/extension/swine/swinenutritionguide/general_nutrition_principles/estimatingnutrientrequirements.html\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n生长育肥猪营养需求受遗传、采食、生长和健康条件影响。赖氨酸常作为氨基酸需求的参考；可结合采食量与生长速度估计需求。标准回肠可消化赖氨酸（SID）不同于总赖氨酸，不能直接互比。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+              "location": "全文",
+              "source_id": "K02",
+              "title": "Kansas State University｜Estimating nutrient requirements",
+              "source_url": "https://www.asi.k-state.edu/extension/swine/swinenutritionguide/general_nutrition_principles/estimatingnutrientrequirements.html",
+              "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+              "domains": [
+                "nutrition"
+              ],
+              "score": 0.7044762372970581,
+              "citation_id": 2,
+              "citation_label": "[2]"
+            },
+            {
+              "chunk_id": 1,
+              "document_id": "K01",
+              "content": "# 上海市农业农村委员会｜如何确定饲料营养水平和日采食量？\n\n资料编号：K01\n领域：nutrition\n发布日期：2024-02-20\n来源网址：https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n按体重阶段确定饲料营养水平。25～60 kg阶段粗蛋白参考16%；60～80 kg阶段粗蛋白参考14%。后者消化能参考13.02 MJ/kg。该问答还提供按体重估算采食量的方法，并提示季节调整。以上为该指南的参考值，不是国家标准条款；实际日粮需考虑能量、氨基酸及饲养条件。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+              "location": "全文",
+              "source_id": "K01",
+              "title": "上海市农业农村委员会｜如何确定饲料营养水平和日采食量？",
+              "source_url": "https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html",
+              "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+              "domains": [
+                "nutrition"
+              ],
+              "score": 0.6808555126190186,
+              "citation_id": 3,
+              "citation_label": "[3]"
+            },
+            {
+              "chunk_id": 7,
+              "document_id": "K07",
+              "content": "# University of Minnesota Extension｜Formulating farm-specific swine diets\n\n资料编号：K07\n领域：production,nutrition\n发布日期：网页未标日期\n来源网址：https://extension.umn.edu/agriculture/animals-and-livestock/swine/formulating-farm-specific-swine-diets\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n生长和采食记录用于调整饲喂管理；群体日增重计算应考虑总增重与猪日数，平均日采食量可由总耗料除以猪日数取得。固定存栏且无进出时，可用首末平均体重差除以天数简化。料肉比按同周期耗料和总增重计算；出栏时间线性估算是本系统测试假设，不是文献预测模型。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+              "location": "全文",
+              "source_id": "K07",
+              "title": "University of Minnesota Extension｜Formulating farm-specific swine diets",
+              "source_url": "https://extension.umn.edu/agriculture/animals-and-livestock/swine/formulating-farm-specific-swine-diets",
+              "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+              "domains": [
+                "production",
+                "nutrition"
+              ],
+              "score": 0.6475395560264587,
+              "citation_id": 4,
+              "citation_label": "[4]"
+            }
+          ]
+        }
+      ],
+      "citations": [
+        {
+          "kind": "standard",
+          "standard_id": "REF-N01",
+          "title": "REF-N01 crude_protein_pct",
+          "content": "{\"conditions\": \"25≤体重<60；饲料质量百分比；参考目标而非最低限值\", \"domain\": \"nutrition\", \"locator\": \"第1项\", \"lower\": 16.0, \"metric\": \"crude_protein_pct\", \"reference_type\": \"guidance\", \"source_id\": \"K01\", \"source_url\": \"https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html\", \"stage\": \"growing\", \"standard_id\": \"REF-N01\", \"status\": \"active\", \"unit\": \"%\", \"upper\": 16.0, \"weight_max_inclusive\": 0, \"weight_max_kg\": 60.0, \"weight_min_inclusive\": 1, \"weight_min_kg\": 25.0}",
+          "source_url": "https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html",
+          "location": "第1项",
+          "source_id": "K01",
+          "source_note": "专业指南参考目标或最适范围，不是法规强制限值。",
+          "id": 1,
+          "label": "[1]"
+        },
+        {
+          "kind": "knowledge",
+          "chunk_id": 2,
+          "document_id": "K02",
+          "title": "Kansas State University｜Estimating nutrient requirements",
+          "content": "# Kansas State University｜Estimating nutrient requirements\n\n资料编号：K02\n领域：nutrition\n发布日期：网页未标日期\n来源网址：https://www.asi.k-state.edu/extension/swine/swinenutritionguide/general_nutrition_principles/estimatingnutrientrequirements.html\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n生长育肥猪营养需求受遗传、采食、生长和健康条件影响。赖氨酸常作为氨基酸需求的参考；可结合采食量与生长速度估计需求。标准回肠可消化赖氨酸（SID）不同于总赖氨酸，不能直接互比。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+          "source_url": "https://www.asi.k-state.edu/extension/swine/swinenutritionguide/general_nutrition_principles/estimatingnutrientrequirements.html",
+          "location": "全文",
+          "source_id": "K02",
+          "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+          "id": 2,
+          "label": "[2]"
+        }
+      ]
+    }
+  ]
+}

@@ -2,7 +2,10 @@
 import { computed } from "vue";
 import { domains } from "../fields";
 const props = defineProps({ task: Object, busy: Boolean });
+const metadata = (name) => props.task.skill_catalog?.find((s) => s.name === name)
+  || props.task.tool_calls?.find((c) => c.name === "load_skill" && c.status === "success" && c.result?.name === name)?.result;
 const label = (name) => domains.find((d) => d.value === name)?.label || name;
+const description = (name) => metadata(name)?.description || "";
 const loads = computed(
   () =>
     props.task.tool_calls?.filter(
@@ -16,7 +19,7 @@ const status = { success: "成功", error: "失败", skipped: "未执行" };
 const names = {
   get_database_schema: "获取数据库Schema",
   execute_readonly_sql: "执行SQL查询",
-  load_skill: "加载领域Skill",
+  load_skill: "加载Skill",
   find_objects: "查找养殖对象",
   get_object_details: "读取对象档案",
   search_knowledge: "检索专业知识",
@@ -42,14 +45,20 @@ const names = {
           : "查看当前任务保存的实际执行记录。"
       }}
     </p>
+    <p v-if="task.compatibility_note" class="small muted">{{ task.compatibility_note }}</p>
+    <details v-if="task.skill_errors?.length">
+      <summary>Skill目录校验提示（{{ task.skill_errors.length }}项）</summary>
+      <p v-for="(issue, i) in task.skill_errors" :key="i" class="small muted">{{ issue.directory }}：{{ issue.error }}</p>
+    </details>
     <h3>已加载Skill</h3>
     <div class="skill-tags">
-      <el-tag v-for="name in task.loaded_skills || []" :key="name"
-        >{{ label(name) }} · {{ name }}</el-tag
+      <el-tag v-for="name in task.loaded_skills || []" :key="name" :title="description(name)"
+        >{{ label(name) }}{{ label(name) !== name ? ` · ${name}` : "" }}</el-tag
       ><span v-if="!task.loaded_skills?.length" class="muted small"
         >尚未加载领域Skill</span
       >
     </div>
+    <p v-for="name in task.loaded_skills || []" :key="`desc-${name}`" class="small muted">{{ description(name) ? `${label(name)}：${description(name)}` : "" }}</p>
     <p v-if="loads.length" class="small muted">
       加载顺序：{{ loads.map((c) => label(c.result.name)).join(" → ") }}
     </p>
@@ -104,3 +113,8 @@ const names = {
     </details>
   </aside>
 </template>
+
+<style scoped>
+.skill-tags :deep(.el-tag) { max-width: 100%; height: auto; min-height: 24px; white-space: normal; }
+.skill-tags :deep(.el-tag__content), .small { overflow-wrap: anywhere; }
+</style>

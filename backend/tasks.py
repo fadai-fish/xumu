@@ -9,6 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from . import db
+from .skill_loader import discover_skills, catalog_metadata, LEGACY_NOTICE
 from .schemas import DecisionCreate, DecisionReply, SHANGHAI
 
 
@@ -84,6 +85,9 @@ def task_detail(task_id, path=None):
         "question": context.get("original_question"), "user_inputs": context.get("user_inputs", []),
         "context": {key: context[key] for key in BUSINESS_CONTEXT if key in context},
         "pending_question": context.get("pending_question"), "tool_calls": logs,
+        "skill_catalog": catalog_metadata(context["skill_snapshot"]) if context.get("skill_snapshot", {}).get("format") == 1 else [],
+        "skill_errors": context.get("skill_snapshot", {}).get("errors", []),
+        "compatibility_note": LEGACY_NOTICE if task["status"] in ("running", "waiting_input") and context.get("skill_snapshot", {}).get("format") != 1 else None,
         "round_tools": runtime.get("round_tools", []), "error": runtime.get("error"),
         "limited_conclusion": bool(context.get("limited_conclusion")),
         "status_note": "任务尚未完成；若进程已中断，请新建任务，不会自动恢复执行。" if task["status"] == "running" else None,
@@ -163,7 +167,7 @@ def create_task(payload, path=None, **options):
     from .agent import _redact
     text, patch = _input(payload)
     task_id, timestamp = uuid4().hex, _now()
-    context = {"original_question": text, **patch}
+    context = {"original_question": text, **patch, "skill_snapshot": discover_skills()}
     with db.connect(path) as conn:
         conn.execute("INSERT INTO decision_tasks(id,title,status,created_at,updated_at,context_json) VALUES(?,?,?,?,?,?)",
                      (task_id, _redact(text[:80]), "running", timestamp, timestamp, _json(context)))
@@ -175,6 +179,8 @@ def reply_task(task_id, payload, path=None, **options):
     task = load_task(task_id, path)
     if task["status"] != "waiting_input":
         raise ValueError("仅waiting_input任务可以补充；已完成或失败任务请新建，运行中任务不能重复提交")
+    if task["context"].get("skill_snapshot", {}).get("format") != 1:
+        raise ValueError(LEGACY_NOTICE)
     with db.connect(path) as conn:
         conn.execute("UPDATE decision_tasks SET status='running',updated_at=? WHERE id=?", (_now(), task_id))
     return _execute(task_id, text, patch, path, options)
