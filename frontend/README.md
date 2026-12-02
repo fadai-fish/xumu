@@ -2,18 +2,19 @@
 
 ## 前端运行
 
-首次导入或升级第5.1阶段数据时，在项目根目录执行（默认使用原 `runtime/app.sqlite3`；如已设置 `XUMU_DB_PATH`，继续使用原路径）：
+首次部署先按[根目录README](../README.md)安装依赖、配置本地 `.env`。在项目根目录激活虚拟环境后，执行唯一的系统初始化命令：
 
 ```bash
-.venv/bin/python -m backend.init_data
-.venv/bin/python -m backend.stage51_check
+python -m backend.init_data
 ```
 
-升级前停止后端并备份原数据库。初始化使用同一个 `文档/生猪智慧养殖_测试数据与知识库.zip`，只新增缺失记录，重复运行不覆盖用户修改，不重建知识索引或清空历史任务。未修改的模拟数据共1279条：8个猪舍、12个猪群、20头母猪、330条饲喂、341条生长、496条环境、60条繁殖和12条历史管理记录；业务截止日为2026-08-15。校验脚本会报告已修改的种子数据，不会自动还原。
+升级前停止后端并备份原数据库及同目录知识资源文件夹。默认沿用 `runtime/app.sqlite3`；如果原部署使用 `XUMU_DB_PATH` 环境变量，保持原值。该命令使用唯一完整的 `文档/生猪智慧养殖_测试数据与知识库.zip`，一次完成建表、1279条业务种子、8份知识文档和分块、6条参考标准导入，以及真实Embedding和FAISS索引构建。业务截止日为2026-08-15。异常样本和预期结果文件不导入。
+
+终端必须返回 `status: ready`、`knowledge.index.status: indexed` 且退出码为0，才表示初始化完成。缺少Embedding配置时写入前停止；服务或索引失败会返回非零退出码，已提交的数据保留，修正后重跑同一命令。重复运行跳过已有记录、保留用户修改及历史任务，并重新构建知识索引；不自动覆盖或清空数据。业务种子差异在 `verification.existing_modified_business_rows` 中报告。
 
 在“养殖数据管理 → 猪群历史管理”维护历史猪舍、阶段和群体标识，支持增删改查、CSV模板及事务导入。起止日期均包含在内，同一猪群不可重叠；空群体标识表示连续性未知。历史记录须完整覆盖分析周期才可确认统一归属，跨不同群体标识不计算固定群体总增重和料肉比。
 
-临时库验证命令：`.venv/bin/python -m backend.smoke_check`、`.venv/bin/python -m backend.tools_check`；`stage51_check`另外在临时库验证历史CRUD、CSV及连续性，不修改正式库。
+验收命令（不是另一套初始化入口）：`python -m backend.init_check` 使用临时库验证完整初始化、真实RAG、重复执行与失败退出码，需要可用Embedding；`.venv/bin/python -m backend.smoke_check`、`.venv/bin/python -m backend.tools_check`；`stage51_check`另外在临时库验证历史CRUD、CSV及连续性，不修改正式库。
 
 在项目根目录启动后端：
 

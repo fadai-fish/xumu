@@ -10,7 +10,7 @@
 
 ## 2 SQLite数据库
 
-使用Python内置sqlite3和参数化SQL，启动时通过 `CREATE TABLE IF NOT EXISTS` 建表，不引入迁移框架。保留以下11张表；普通列使用TEXT、INTEGER、REAL，JSON内容序列化后存TEXT。
+使用Python内置sqlite3和参数化SQL，启动时通过 `CREATE TABLE IF NOT EXISTS` 建表，不引入迁移框架。第5.1阶段使用以下12张表；普通列使用TEXT、INTEGER、REAL，JSON内容序列化后存TEXT。
 
 | 表 | 必要字段 |
 |---|---|
@@ -21,6 +21,7 @@
 | growth_records | record_id主键，batch_id、date、avg_weight_kg、count |
 | environment_records | record_id主键，house_id、observed_at、temperature_c、humidity_pct、ammonia_ppm、co2_ppm |
 | reproduction_records | record_id主键，pig_id、parity、farrow_date、wean_date、total_born、born_alive、weaned、foster_net |
+| batch_history_periods | record_id主键，batch_id、house_id双外键，growth_stage、start_date、end_date、cohort_id；同一猪群闭区间不重叠 |
 | knowledge_documents | id主键，source_id、title、filename、file_path、domains_json、source_url、source_note、index_status |
 | knowledge_chunks | id主键，document_id、chunk_no、content、location；位置保存章节或真实页码 |
 | reference_standards | standard_id主键，domain、metric、unit、lower、upper、stage、weight_min_kg、weight_max_kg、weight_min_inclusive、weight_max_inclusive、conditions、source_id、source_url、locator、reference_type、status |
@@ -30,7 +31,7 @@
 
 任务只用一行记录：messages保存普通会话及模型工具协议消息，context保存对象、周期、临时数据和必要假设，loaded_skills保存技能名称列表，tool_calls保存实际调用及结果，report保存自然语言文本，citations保存引用片段和来源。工具结果内的数据用于历史图表，不另建报告、会话、执行事件或快照表。
 
-演示PG-001按测试方案已知的固定归属关联A01；这条说明可直接写在初始化代码及任务上下文中。其他历史归属不明时提示补充，不增加归属表。任务结束后编辑业务数据不影响已保存报告；想使用更新数据时新建分析。
+第5.1阶段统一查询batch_history_periods确定历史猪舍、阶段及群体连续性，移除PG-001特判。历史不完整或跨不同群体标识时提示限制，不以当前档案或相同头数代替历史依据。任务结束后编辑业务数据不影响已保存报告；想使用更新数据时新建分析。
 
 ## 3 Agent Loop与补充问答
 
@@ -90,7 +91,7 @@ MD/TXT直接读取文本，DOCX使用python-docx，文字型PDF使用pypdf。保
 
 FastAPI按数据、知识和决策三类操作直接提供接口，不提前设计完整API契约。CSV使用标准csv库，在一次请求中完成校验和事务导入：任何错误则不写入并给出行号/原因，全部有效才提交。主键或对象+日期等唯一键重复直接提示，不创建预检、提交和导入任务流程。
 
-初始化直接读取原压缩包的7类业务CSV、8份知识摘要和6条标准；先猪舍、再批次/种猪、再业务记录和知识。异常样本不自动导入。列名沿用包内英文表头，界面显示中文；模拟数据与说明随演示展示，不增加数据治理模块。
+唯一系统初始化入口为 `python -m backend.init_data`，读取完整统一ZIP的8类业务CSV（1279条）、8份知识摘要和6条标准，依次完成资源预检、原SQLite建表、业务导入、知识分块和标准导入、真实Embedding及FAISS构建。重复执行保留已有记录与用户修改并重建索引。仅status=ready且索引indexed时成功退出；索引失败返回非零退出码，已提交数据保留，修正后重跑同一命令。异常样本及expected_results.json仅用于测试。列名沿用包内英文表头，界面显示中文；模拟数据与说明随演示展示，不增加数据治理模块。
 
 前端参照HTML原型保留左侧导航/历史、四场景入口、中间结果和右侧执行详情。只做三个业务页面，档案与记录、文档与标准通过各自页面内标签切换。
 
@@ -121,7 +122,7 @@ xumu/
 │   ├── agent.py                  # 模型调用、上下文、Loop及任务状态
 │   ├── tools.py                  # 映射、参数Schema和领域函数
 │   ├── knowledge.py              # 解析、分块、Embedding、FAISS
-│   ├── init_data.py              # 从原包初始化演示数据
+│   ├── init_data.py              # 唯一系统初始化入口：完整数据、知识、标准及FAISS
 │   ├── requirements.txt
 │   └── skills/
 │       ├── nutrition/SKILL.md
