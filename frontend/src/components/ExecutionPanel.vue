@@ -14,6 +14,8 @@ const loads = computed(
 );
 const status = { success: "成功", error: "失败", skipped: "未执行" };
 const names = {
+  get_database_schema: "获取数据库Schema",
+  execute_readonly_sql: "执行SQL查询",
   load_skill: "加载领域Skill",
   find_objects: "查找养殖对象",
   get_object_details: "读取对象档案",

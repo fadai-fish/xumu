@@ -1,0 +1,2594 @@
+{
+  "stage": "5.2",
+  "verification_date": "2026-12-02",
+  "model": "gpt-5.6-sol",
+  "data": "统一1279条模拟业务数据；每次真实调用使用正式库的临时副本，未向正式库写入验收任务。",
+  "scope": "保留真实问题、SQL及其完整结果、各工具的参数/状态/轮次、每轮工具权限、报告和引用；省略非SQL工具的长篇返回值及重复Schema内容。",
+  "notes": [
+    "环控案例记录了开发时group_concat未开放导致的真实失败及模型自主改写；当前实现已开放该安全聚合函数，原失败轨迹未篡改。",
+    "最初跨领域执行触及16次工具上限；默认预算调整为10轮/28次，最终复验18次调用完成。",
+    "复验提示强调全部称重与饲喂记录头数；最终SQL输出cohort及头数诊断，Agent正确排除PG-008，候选猪群进一步由专业工具核查。",
+    "生产出栏案例由模型选择最近两次称重（2026-08-14至15日）估算，最终报告说明单日波动及线性假设。"
+  ],
+  "verification": {
+    "deterministic": [
+      "smoke_check PASS",
+      "tools_check PASS",
+      "stage51_check PASS",
+      "init_check PASS（真实Embedding/RAG及重复初始化）",
+      "sql_check PASS（31类非法查询及业务口径）"
+    ],
+    "live_sql": "全部成功SQL重新只读执行，结果一致；营养、环境、品种胎次、体重排名/出栏估算和跨周期ADG/采食指标分别与原始记录或确定性专业工具交叉核对通过。",
+    "browser": "Chrome实际加载临时库中保存的跨领域任务，在1440×900及1920×1080检查中文工具名、Schema、实际SQL与结果、成功状态和每轮权限；无页面运行错误。",
+    "frontend_build": "pnpm build PASS；现有大于500kB的打包体积提示，不影响构建。"
+  },
+  "cases": [
+    {
+      "id": "14b7e9edf18d4e71ab21b5a6aec2f95c",
+      "question": "统计不同生长阶段猪群最近一周的平均采食量，检查可能存在营养问题的猪群，并提出核查建议。",
+      "status": "completed",
+      "created_at": "2026-12-02T21:34:13+08:00",
+      "updated_at": "2026-12-02T21:35:11+08:00",
+      "limited_conclusion": false,
+      "error": null,
+      "loaded_skills": [
+        "nutrition"
+      ],
+      "report": "**关键结论**　统计期为2026-08-09至08-15，按猪群周期均值等权汇总；11个有效猪群均有完整7天记录。阶段平均采食量：保育 **0.847**、生长 **1.727**、育肥 **2.475 kg/头/天**。\n\n**处理建议**　优先核查PG-001：采食量2.10，低于育肥阶段均值，且粗蛋白13%，低于其60～80 kg阶段14%的指南目标[1]。PG-009、PG-010粗蛋白均为17%，高于25～60 kg阶段16%的参考目标[3]。同时复核采食偏低的PG-004、PG-011：校准料塔与称量、检查料槽堵塞及浪费，复核配方投料、混合均匀度和饮水供应；再结合同期增重判断是否影响生产[4]。\n\n**异常与可能原因**　PG-001周内采食由2.30降至2.00 kg/头/天，建议同步排查健康、通风、饮水和热负荷；高温可能抑制采食，但当前结果不能证明因果[7]。\n\n**必要限制**　PG-002缺少本周饲喂记录及历史阶段，未计入。多数80 kg以上育肥猪、保育猪无匹配参考目标，不能仅凭群间差异判定营养不良；PG-001缺消化能数据，总赖氨酸也无同口径标准。上述目标为指南参考值，并非法规限值。",
+      "citations": [
+        {
+          "kind": "standard",
+          "standard_id": "REF-N02",
+          "title": "REF-N02 crude_protein_pct",
+          "content": "{\"conditions\": \"60≤体重≤80；饲料质量百分比；参考目标而非最低限值\", \"domain\": \"nutrition\", \"locator\": \"第1项\", \"lower\": 14.0, \"metric\": \"crude_protein_pct\", \"reference_type\": \"guidance\", \"source_id\": \"K01\", \"source_url\": \"https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html\", \"stage\": \"fattening\", \"standard_id\": \"REF-N02\", \"status\": \"active\", \"unit\": \"%\", \"upper\": 14.0, \"weight_max_inclusive\": 1, \"weight_max_kg\": 80.0, \"weight_min_inclusive\": 1, \"weight_min_kg\": 60.0}",
+          "source_url": "https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html",
+          "location": "第1项",
+          "source_id": "K01",
+          "source_note": "专业指南参考目标或最适范围，不是法规强制限值。",
+          "id": 1,
+          "label": "[1]"
+        },
+        {
+          "kind": "standard",
+          "standard_id": "REF-N01",
+          "title": "REF-N01 crude_protein_pct",
+          "content": "{\"conditions\": \"25≤体重<60；饲料质量百分比；参考目标而非最低限值\", \"domain\": \"nutrition\", \"locator\": \"第1项\", \"lower\": 16.0, \"metric\": \"crude_protein_pct\", \"reference_type\": \"guidance\", \"source_id\": \"K01\", \"source_url\": \"https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html\", \"stage\": \"growing\", \"standard_id\": \"REF-N01\", \"status\": \"active\", \"unit\": \"%\", \"upper\": 16.0, \"weight_max_inclusive\": 0, \"weight_max_kg\": 60.0, \"weight_min_inclusive\": 1, \"weight_min_kg\": 25.0}",
+          "source_url": "https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html",
+          "location": "第1项",
+          "source_id": "K01",
+          "source_note": "专业指南参考目标或最适范围，不是法规强制限值。",
+          "id": 3,
+          "label": "[3]"
+        },
+        {
+          "kind": "knowledge",
+          "chunk_id": 7,
+          "document_id": "K07",
+          "title": "University of Minnesota Extension｜Formulating farm-specific swine diets",
+          "content": "# University of Minnesota Extension｜Formulating farm-specific swine diets\n\n资料编号：K07\n领域：production,nutrition\n发布日期：网页未标日期\n来源网址：https://extension.umn.edu/agriculture/animals-and-livestock/swine/formulating-farm-specific-swine-diets\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n生长和采食记录用于调整饲喂管理；群体日增重计算应考虑总增重与猪日数，平均日采食量可由总耗料除以猪日数取得。固定存栏且无进出时，可用首末平均体重差除以天数简化。料肉比按同周期耗料和总增重计算；出栏时间线性估算是本系统测试假设，不是文献预测模型。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+          "source_url": "https://extension.umn.edu/agriculture/animals-and-livestock/swine/formulating-farm-specific-swine-diets",
+          "location": "全文",
+          "source_id": "K07",
+          "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+          "id": 4,
+          "label": "[4]"
+        },
+        {
+          "kind": "knowledge",
+          "chunk_id": 4,
+          "document_id": "K04",
+          "title": "University of Minnesota Extension｜Heat stress in swine affects production",
+          "content": "# University of Minnesota Extension｜Heat stress in swine affects production\n\n资料编号：K04\n领域：environment,production,nutrition\n发布日期：网页未标日期\n来源网址：https://extension.umn.edu/agriculture/animals-and-livestock/swine/heat-stress-in-swine-affects-production\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n较重的育肥猪和种猪对热环境较敏感；高温下猪可能通过减少摄食降低产热，持续热负荷可影响生产及繁殖表现。结合温度记录、饮水、通风与猪只状态进行排查；同期变化不能单独证明具体猪群的因果关系。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+          "source_url": "https://extension.umn.edu/agriculture/animals-and-livestock/swine/heat-stress-in-swine-affects-production",
+          "location": "全文",
+          "source_id": "K04",
+          "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+          "id": 7,
+          "label": "[7]"
+        }
+      ],
+      "round_tools": [
+        {
+          "round": 1,
+          "available_tools": [
+            "ask_user",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [],
+          "final_only": false
+        },
+        {
+          "round": 2,
+          "available_tools": [
+            "analyze_nutrition",
+            "analyze_temporary_nutrition",
+            "ask_user",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "nutrition"
+          ],
+          "final_only": false
+        },
+        {
+          "round": 3,
+          "available_tools": [
+            "analyze_nutrition",
+            "analyze_temporary_nutrition",
+            "ask_user",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "nutrition"
+          ],
+          "final_only": false
+        },
+        {
+          "round": 4,
+          "available_tools": [
+            "analyze_nutrition",
+            "analyze_temporary_nutrition",
+            "ask_user",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "nutrition"
+          ],
+          "final_only": false
+        },
+        {
+          "round": 5,
+          "available_tools": [
+            "analyze_nutrition",
+            "analyze_temporary_nutrition",
+            "ask_user",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "nutrition"
+          ],
+          "final_only": false
+        }
+      ],
+      "tool_calls": [
+        {
+          "tool_call_id": "call_944714e34c8440cd8cae98a1a636d6b0",
+          "round": 1,
+          "name": "get_database_schema",
+          "arguments": {},
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_b7bf9a84cb094940afce3aa7e113700b",
+          "round": 1,
+          "name": "load_skill",
+          "arguments": {
+            "name": "nutrition"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_a44cac5ce5824660ac1aec2468d4d7db",
+          "round": 2,
+          "name": "execute_readonly_sql",
+          "arguments": {
+            "sql": "WITH dates AS (\n  SELECT 7 AS expected_days\n), hist AS (\n  SELECT b.batch_id,\n         SUM(MAX(0, julianday(MIN(h.end_date,'2026-08-15')) - julianday(MAX(h.start_date,'2026-08-09')) + 1)) AS covered_days,\n         COUNT(DISTINCT h.growth_stage) AS stage_count,\n         MIN(h.growth_stage) AS growth_stage\n  FROM pig_batches b\n  LEFT JOIN batch_history_periods h\n    ON h.batch_id=b.batch_id\n   AND h.end_date >= '2026-08-09' AND h.start_date <= '2026-08-15'\n  GROUP BY b.batch_id\n), feed AS (\n  SELECT batch_id,\n         COUNT(DISTINCT date) AS feed_days,\n         AVG(feed_kg_per_head_day) AS avg_feed_kg_head_day,\n         SUM(total_feed_kg)/NULLIF(SUM(count),0) AS head_day_weighted_feed,\n         MIN(feed_kg_per_head_day) AS min_daily_feed,\n         MAX(feed_kg_per_head_day) AS max_daily_feed,\n         SUM(CASE WHEN crude_protein_pct IS NOT NULL THEN 1 ELSE 0 END) AS cp_days,\n         SUM(CASE WHEN total_lysine_pct IS NOT NULL THEN 1 ELSE 0 END) AS lys_days,\n         SUM(CASE WHEN digestible_energy_mj_kg IS NOT NULL THEN 1 ELSE 0 END) AS de_days\n  FROM feeding_records\n  WHERE date BETWEEN '2026-08-09' AND '2026-08-15'\n  GROUP BY batch_id\n), per_batch AS (\n SELECT b.batch_id,b.name,b.avg_weight_kg,\n        CASE WHEN h.covered_days=7 AND h.stage_count=1 THEN h.growth_stage END AS verified_stage,\n        h.covered_days,h.stage_count,\n        f.feed_days,f.avg_feed_kg_head_day,f.head_day_weighted_feed,f.min_daily_feed,f.max_daily_feed,\n        f.cp_days,f.lys_days,f.de_days\n FROM pig_batches b\n LEFT JOIN hist h ON h.batch_id=b.batch_id\n LEFT JOIN feed f ON f.batch_id=b.batch_id\n)\nSELECT p.*,\n       COUNT(p.avg_feed_kg_head_day) OVER (PARTITION BY p.verified_stage) AS stage_batches_with_feed,\n       AVG(p.avg_feed_kg_head_day) OVER (PARTITION BY p.verified_stage) AS stage_equal_batch_avg_feed\nFROM per_batch p\nORDER BY p.verified_stage, p.avg_feed_kg_head_day"
+          },
+          "status": "success",
+          "result": {
+            "sql": "WITH dates AS (\n  SELECT 7 AS expected_days\n), hist AS (\n  SELECT b.batch_id,\n         SUM(MAX(0, julianday(MIN(h.end_date,'2026-08-15')) - julianday(MAX(h.start_date,'2026-08-09')) + 1)) AS covered_days,\n         COUNT(DISTINCT h.growth_stage) AS stage_count,\n         MIN(h.growth_stage) AS growth_stage\n  FROM pig_batches b\n  LEFT JOIN batch_history_periods h\n    ON h.batch_id=b.batch_id\n   AND h.end_date >= '2026-08-09' AND h.start_date <= '2026-08-15'\n  GROUP BY b.batch_id\n), feed AS (\n  SELECT batch_id,\n         COUNT(DISTINCT date) AS feed_days,\n         AVG(feed_kg_per_head_day) AS avg_feed_kg_head_day,\n         SUM(total_feed_kg)/NULLIF(SUM(count),0) AS head_day_weighted_feed,\n         MIN(feed_kg_per_head_day) AS min_daily_feed,\n         MAX(feed_kg_per_head_day) AS max_daily_feed,\n         SUM(CASE WHEN crude_protein_pct IS NOT NULL THEN 1 ELSE 0 END) AS cp_days,\n         SUM(CASE WHEN total_lysine_pct IS NOT NULL THEN 1 ELSE 0 END) AS lys_days,\n         SUM(CASE WHEN digestible_energy_mj_kg IS NOT NULL THEN 1 ELSE 0 END) AS de_days\n  FROM feeding_records\n  WHERE date BETWEEN '2026-08-09' AND '2026-08-15'\n  GROUP BY batch_id\n), per_batch AS (\n SELECT b.batch_id,b.name,b.avg_weight_kg,\n        CASE WHEN h.covered_days=7 AND h.stage_count=1 THEN h.growth_stage END AS verified_stage,\n        h.covered_days,h.stage_count,\n        f.feed_days,f.avg_feed_kg_head_day,f.head_day_weighted_feed,f.min_daily_feed,f.max_daily_feed,\n        f.cp_days,f.lys_days,f.de_days\n FROM pig_batches b\n LEFT JOIN hist h ON h.batch_id=b.batch_id\n LEFT JOIN feed f ON f.batch_id=b.batch_id\n)\nSELECT p.*,\n       COUNT(p.avg_feed_kg_head_day) OVER (PARTITION BY p.verified_stage) AS stage_batches_with_feed,\n       AVG(p.avg_feed_kg_head_day) OVER (PARTITION BY p.verified_stage) AS stage_equal_batch_avg_feed\nFROM per_batch p\nORDER BY p.verified_stage, p.avg_feed_kg_head_day",
+            "columns": [
+              "batch_id",
+              "name",
+              "avg_weight_kg",
+              "verified_stage",
+              "covered_days",
+              "stage_count",
+              "feed_days",
+              "avg_feed_kg_head_day",
+              "head_day_weighted_feed",
+              "min_daily_feed",
+              "max_daily_feed",
+              "cp_days",
+              "lys_days",
+              "de_days",
+              "stage_batches_with_feed",
+              "stage_equal_batch_avg_feed"
+            ],
+            "rows": [
+              [
+                "PG-002",
+                "生长二批",
+                40.0,
+                null,
+                null,
+                0,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                0,
+                null
+              ],
+              [
+                "PG-004",
+                "育肥04批",
+                92.33,
+                "fattening",
+                7.0,
+                1,
+                7,
+                2.0471428571428567,
+                2.047142857142857,
+                2.03,
+                2.07,
+                7,
+                7,
+                7,
+                7,
+                2.47469387755102
+              ],
+              [
+                "PG-001",
+                "夏季育肥一批",
+                70.15,
+                "fattening",
+                7.0,
+                1,
+                7,
+                2.1,
+                2.1,
+                2.0,
+                2.3,
+                7,
+                7,
+                0,
+                7,
+                2.47469387755102
+              ],
+              [
+                "PG-008",
+                "育肥08批",
+                82.17,
+                "fattening",
+                7.0,
+                1,
+                7,
+                2.3971428571428572,
+                2.397007874015748,
+                2.38,
+                2.42,
+                7,
+                7,
+                7,
+                7,
+                2.47469387755102
+              ],
+              [
+                "PG-007",
+                "育肥07批",
+                87.07,
+                "fattening",
+                7.0,
+                1,
+                7,
+                2.557142857142857,
+                2.557142857142857,
+                2.54,
+                2.58,
+                7,
+                7,
+                7,
+                7,
+                2.47469387755102
+              ],
+              [
+                "PG-005",
+                "育肥05批",
+                93.29,
+                "fattening",
+                7.0,
+                1,
+                7,
+                2.6471428571428572,
+                2.647142857142857,
+                2.63,
+                2.67,
+                7,
+                7,
+                7,
+                7,
+                2.47469387755102
+              ],
+              [
+                "PG-003",
+                "育肥03批",
+                104.31,
+                "fattening",
+                7.0,
+                1,
+                7,
+                2.7771428571428567,
+                2.777142857142857,
+                2.76,
+                2.8,
+                7,
+                7,
+                7,
+                7,
+                2.47469387755102
+              ],
+              [
+                "PG-006",
+                "育肥06批",
+                84.46,
+                "fattening",
+                7.0,
+                1,
+                7,
+                2.7971428571428567,
+                2.797142857142857,
+                2.78,
+                2.82,
+                7,
+                7,
+                7,
+                7,
+                2.47469387755102
+              ],
+              [
+                "PG-009",
+                "生长09批",
+                49.71,
+                "growing",
+                7.0,
+                1,
+                7,
+                1.697142857142857,
+                1.6971428571428573,
+                1.68,
+                1.72,
+                7,
+                7,
+                7,
+                2,
+                1.7271428571428573
+              ],
+              [
+                "PG-010",
+                "生长10批",
+                49.62,
+                "growing",
+                7.0,
+                1,
+                7,
+                1.7571428571428573,
+                1.7571428571428571,
+                1.74,
+                1.78,
+                7,
+                7,
+                7,
+                2,
+                1.7271428571428573
+              ],
+              [
+                "PG-011",
+                "保育11批",
+                21.19,
+                "nursery",
+                7.0,
+                1,
+                7,
+                0.7771428571428572,
+                0.7771428571428571,
+                0.76,
+                0.8,
+                7,
+                7,
+                7,
+                2,
+                0.8471428571428572
+              ],
+              [
+                "PG-012",
+                "保育12批",
+                23.14,
+                "nursery",
+                7.0,
+                1,
+                7,
+                0.9171428571428571,
+                0.9171428571428571,
+                0.9,
+                0.94,
+                7,
+                7,
+                7,
+                2,
+                0.8471428571428572
+              ]
+            ],
+            "row_count": 12,
+            "truncated": false,
+            "truncation_reason": null,
+            "elapsed_ms": 1.98
+          }
+        },
+        {
+          "tool_call_id": "call_621d9ab92b1a439a943cff74dd9510c2",
+          "round": 3,
+          "name": "analyze_nutrition",
+          "arguments": {
+            "batch_id": "PG-001",
+            "start": "2026-08-09",
+            "end": "2026-08-15"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_213d3e6d07534f16b0a5ced4a8539369",
+          "round": 3,
+          "name": "analyze_nutrition",
+          "arguments": {
+            "batch_id": "PG-003",
+            "start": "2026-08-09",
+            "end": "2026-08-15"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_81183f96051f443b84b99d8aaa971c54",
+          "round": 3,
+          "name": "analyze_nutrition",
+          "arguments": {
+            "batch_id": "PG-004",
+            "start": "2026-08-09",
+            "end": "2026-08-15"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_113b4bd1e0e64b398f566492ec9098ae",
+          "round": 3,
+          "name": "analyze_nutrition",
+          "arguments": {
+            "batch_id": "PG-005",
+            "start": "2026-08-09",
+            "end": "2026-08-15"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_cff49bb90f5f40afbd32b48904883f1d",
+          "round": 3,
+          "name": "analyze_nutrition",
+          "arguments": {
+            "batch_id": "PG-006",
+            "start": "2026-08-09",
+            "end": "2026-08-15"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_85b30b0fe7184ee791d097b9131fd73c",
+          "round": 3,
+          "name": "analyze_nutrition",
+          "arguments": {
+            "batch_id": "PG-007",
+            "start": "2026-08-09",
+            "end": "2026-08-15"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_fa69093ce0ca422596031defe91da3ae",
+          "round": 3,
+          "name": "analyze_nutrition",
+          "arguments": {
+            "batch_id": "PG-008",
+            "start": "2026-08-09",
+            "end": "2026-08-15"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_21622ba056204fde9eb2d4d35fed6736",
+          "round": 3,
+          "name": "analyze_nutrition",
+          "arguments": {
+            "batch_id": "PG-009",
+            "start": "2026-08-09",
+            "end": "2026-08-15"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_10d06439ffd049988b8ba1e77d343817",
+          "round": 3,
+          "name": "analyze_nutrition",
+          "arguments": {
+            "batch_id": "PG-010",
+            "start": "2026-08-09",
+            "end": "2026-08-15"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_de886dfc3df64bbf9336302aa3e39678",
+          "round": 3,
+          "name": "analyze_nutrition",
+          "arguments": {
+            "batch_id": "PG-011",
+            "start": "2026-08-09",
+            "end": "2026-08-15"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_cb93659e062a40f68b8231b1ab280bdb",
+          "round": 3,
+          "name": "analyze_nutrition",
+          "arguments": {
+            "batch_id": "PG-012",
+            "start": "2026-08-09",
+            "end": "2026-08-15"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_ad91b1eae8dd4f0fa5a3a8a14b03d561",
+          "round": 4,
+          "name": "search_knowledge",
+          "arguments": {
+            "domains": [
+              "nutrition"
+            ],
+            "query": "生长育肥猪采食量异常或日粮粗蛋白偏离目标时，应核查哪些项目：饲料配方、混合均匀度、饮水、料槽、健康、环境与增重",
+            "top_k": 4
+          },
+          "status": "success"
+        }
+      ]
+    },
+    {
+      "id": "f79ca855c5c54aec96748bc29268e494",
+      "question": "比较最近一周各猪舍的环境指标，判断优先关注哪些猪舍。",
+      "status": "completed",
+      "created_at": "2026-12-02T21:38:20+08:00",
+      "updated_at": "2026-12-02T21:39:18+08:00",
+      "limited_conclusion": false,
+      "error": null,
+      "loaded_skills": [
+        "environment"
+      ],
+      "report": "**关键结论**　最近一周（2026-08-09—15）每舍均有14次采样。优先级为：**A03最高、A01次之、A06持续观察**；其余A02、A04、A05、B01、B02目前相对较低。A03温度、湿度、氨气和CO₂均居首，周均分别为30.36℃、77.79%、14.86ppm和2380ppm；A01呈相同方向但程度较轻。\n\n**处理建议**　①立即检查A03风机、进排风口、降温和供水系统，并观察喘息、采食下降；②同步加强A01午后降温、排湿和气体复测；③A06周均26.36℃，结合保育猪日龄及体感状态复核。高温管理应同时核查通风、供水，并可调整饲喂时段[1][3]。\n\n**异常与可能原因**　A03四项指标同步偏高，提示散热、换气或湿负荷管理可能不足，但不能仅凭相关变化确定设备故障或热应激；A01在8月11—15日午后温湿度较突出。建议增加夜间及舍内多点监测，避免单点判断[2]。\n\n**必要限制**　当前未确认是否属于“高温天气管理场景”，因此不能按指南目标判定超标；湿度及气体也无匹配参考值。最高值仅为采样最高值，不能代表全天峰值或异常持续时间；B01、B02生理阶段不明，暂不作阶段适宜性评价。",
+      "citations": [
+        {
+          "kind": "knowledge",
+          "chunk_id": 3,
+          "document_id": "K03",
+          "title": "湖南省农业农村厅｜高温天气对养猪生产的影响及安全生产措施",
+          "content": "# 湖南省农业农村厅｜高温天气对养猪生产的影响及安全生产措施\n\n资料编号：K03\n领域：environment\n发布日期：2024-08-13\n来源网址：https://agri.hunan.gov.cn/agri/xxgk/yjgl/202408/t20240813_33430598.html\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n高温可伴随食欲降低、生长放缓和饲料利用表现下降。资料给出育肥猪最适温度19～22 ℃，保育仔猪22～25 ℃，妊娠母猪18～21 ℃。应结合现场条件检查通风降温、供水及饲料储存，安排较凉时段饲喂。最适温度不是法定合格限值，单次超出不能诊断热应激。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+          "source_url": "https://agri.hunan.gov.cn/agri/xxgk/yjgl/202408/t20240813_33430598.html",
+          "location": "全文",
+          "source_id": "K03",
+          "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+          "id": 1,
+          "label": "[1]"
+        },
+        {
+          "kind": "knowledge",
+          "chunk_id": 8,
+          "document_id": "K08",
+          "title": "湖北省农业事业发展中心｜生猪设施化精细养殖技术",
+          "content": "# 湖北省农业事业发展中心｜生猪设施化精细养殖技术\n\n资料编号：K08\n领域：environment\n发布日期：2025-04-10\n来源网址：https://hbnysy.hubei.gov.cn/bmdt/ztzl/nykjcs/xmnykjcs/xmjs/202504/t20250410_5610258.shtml\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n猪舍温湿度监测位置应有代表性，气体监测宜覆盖舍区不同位置。环境分析结合监测点、养殖阶段和通风管理。本演示只有每天两个采样时刻，不能推断全天最高温、连续暴露时间或全舍平均状态。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+          "source_url": "https://hbnysy.hubei.gov.cn/bmdt/ztzl/nykjcs/xmnykjcs/xmjs/202504/t20250410_5610258.shtml",
+          "location": "全文",
+          "source_id": "K08",
+          "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+          "id": 2,
+          "label": "[2]"
+        },
+        {
+          "kind": "knowledge",
+          "chunk_id": 4,
+          "document_id": "K04",
+          "title": "University of Minnesota Extension｜Heat stress in swine affects production",
+          "content": "# University of Minnesota Extension｜Heat stress in swine affects production\n\n资料编号：K04\n领域：environment,production,nutrition\n发布日期：网页未标日期\n来源网址：https://extension.umn.edu/agriculture/animals-and-livestock/swine/heat-stress-in-swine-affects-production\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n较重的育肥猪和种猪对热环境较敏感；高温下猪可能通过减少摄食降低产热，持续热负荷可影响生产及繁殖表现。结合温度记录、饮水、通风与猪只状态进行排查；同期变化不能单独证明具体猪群的因果关系。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+          "source_url": "https://extension.umn.edu/agriculture/animals-and-livestock/swine/heat-stress-in-swine-affects-production",
+          "location": "全文",
+          "source_id": "K04",
+          "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+          "id": 3,
+          "label": "[3]"
+        }
+      ],
+      "round_tools": [
+        {
+          "round": 1,
+          "available_tools": [
+            "ask_user",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [],
+          "final_only": false
+        },
+        {
+          "round": 2,
+          "available_tools": [
+            "analyze_environment",
+            "ask_user",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "environment"
+          ],
+          "final_only": false
+        },
+        {
+          "round": 3,
+          "available_tools": [
+            "analyze_environment",
+            "ask_user",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "environment"
+          ],
+          "final_only": false
+        },
+        {
+          "round": 4,
+          "available_tools": [
+            "analyze_environment",
+            "ask_user",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "environment"
+          ],
+          "final_only": false
+        },
+        {
+          "round": 5,
+          "available_tools": [
+            "analyze_environment",
+            "ask_user",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "environment"
+          ],
+          "final_only": false
+        },
+        {
+          "round": 6,
+          "available_tools": [
+            "analyze_environment",
+            "ask_user",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "environment"
+          ],
+          "final_only": false
+        }
+      ],
+      "tool_calls": [
+        {
+          "tool_call_id": "call_8d30c29a6abb4ce4b5b276520d18d52d",
+          "round": 1,
+          "name": "get_database_schema",
+          "arguments": {},
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_c40f2ff629d34cccb7e80de4850fe9af",
+          "round": 1,
+          "name": "load_skill",
+          "arguments": {
+            "name": "environment"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_2a24f5c26fb54d8ea7c0cdd08a19362f",
+          "round": 2,
+          "name": "execute_readonly_sql",
+          "arguments": {
+            "sql": "WITH env AS (\n  SELECT house_id,\n         COUNT(*) AS samples,\n         COUNT(humidity_pct) AS humidity_n,\n         COUNT(ammonia_ppm) AS ammonia_n,\n         COUNT(co2_ppm) AS co2_n,\n         ROUND(AVG(temperature_c),2) AS avg_temp_c,\n         ROUND(MIN(temperature_c),2) AS min_temp_c,\n         ROUND(MAX(temperature_c),2) AS max_temp_c,\n         ROUND(AVG(humidity_pct),2) AS avg_humidity_pct,\n         ROUND(AVG(ammonia_ppm),2) AS avg_ammonia_ppm,\n         ROUND(MAX(ammonia_ppm),2) AS max_ammonia_ppm,\n         ROUND(AVG(co2_ppm),2) AS avg_co2_ppm,\n         ROUND(MAX(co2_ppm),2) AS max_co2_ppm,\n         MIN(observed_at) AS first_sample,\n         MAX(observed_at) AS last_sample\n  FROM environment_records\n  WHERE observed_at >= '2026-08-09 00:00:00'\n    AND observed_at < '2026-08-16 00:00:00'\n  GROUP BY house_id\n), stages AS (\n  SELECT house_id, group_concat(DISTINCT growth_stage) AS stages\n  FROM batch_history_periods\n  WHERE start_date <= '2026-08-15' AND end_date >= '2026-08-09'\n  GROUP BY house_id\n)\nSELECT h.house_id, h.name, h.house_type, h.current_count,\n       s.stages, e.samples, e.humidity_n, e.ammonia_n, e.co2_n,\n       e.avg_temp_c, e.min_temp_c, e.max_temp_c,\n       e.avg_humidity_pct, e.avg_ammonia_ppm, e.max_ammonia_ppm,\n       e.avg_co2_ppm, e.max_co2_ppm, e.first_sample, e.last_sample\nFROM pig_houses h\nLEFT JOIN env e ON e.house_id = h.house_id\nLEFT JOIN stages s ON s.house_id = h.house_id\nORDER BY h.house_id;"
+          },
+          "status": "error",
+          "result": {
+            "error": "ValueError：SQL函数未开放：group_concat"
+          }
+        },
+        {
+          "tool_call_id": "call_bab043566dcf43089f1d8a06e49aac5d",
+          "round": 3,
+          "name": "execute_readonly_sql",
+          "arguments": {
+            "sql": "WITH env AS (\n  SELECT house_id,\n         COUNT(*) AS samples,\n         COUNT(humidity_pct) AS humidity_n,\n         COUNT(ammonia_ppm) AS ammonia_n,\n         COUNT(co2_ppm) AS co2_n,\n         ROUND(AVG(temperature_c),2) AS avg_temp_c,\n         ROUND(MIN(temperature_c),2) AS min_temp_c,\n         ROUND(MAX(temperature_c),2) AS max_temp_c,\n         ROUND(AVG(humidity_pct),2) AS avg_humidity_pct,\n         ROUND(AVG(ammonia_ppm),2) AS avg_ammonia_ppm,\n         ROUND(MAX(ammonia_ppm),2) AS max_ammonia_ppm,\n         ROUND(AVG(co2_ppm),2) AS avg_co2_ppm,\n         ROUND(MAX(co2_ppm),2) AS max_co2_ppm,\n         MIN(observed_at) AS first_sample,\n         MAX(observed_at) AS last_sample\n  FROM environment_records\n  WHERE observed_at >= '2026-08-09 00:00:00'\n    AND observed_at < '2026-08-16 00:00:00'\n  GROUP BY house_id\n), stages AS (\n  SELECT house_id,\n         MAX(CASE WHEN growth_stage='nursery' THEN 1 ELSE 0 END) AS has_nursery,\n         MAX(CASE WHEN growth_stage='growing' THEN 1 ELSE 0 END) AS has_growing,\n         MAX(CASE WHEN growth_stage='fattening' THEN 1 ELSE 0 END) AS has_fattening,\n         MAX(CASE WHEN growth_stage='gestating' THEN 1 ELSE 0 END) AS has_gestating,\n         MAX(CASE WHEN growth_stage='lactating' THEN 1 ELSE 0 END) AS has_lactating,\n         MAX(CASE WHEN growth_stage='breeding' THEN 1 ELSE 0 END) AS has_breeding\n  FROM batch_history_periods\n  WHERE start_date <= '2026-08-15' AND end_date >= '2026-08-09'\n  GROUP BY house_id\n)\nSELECT h.house_id, h.name, h.house_type, h.current_count,\n       s.has_nursery, s.has_growing, s.has_fattening, s.has_gestating, s.has_lactating, s.has_breeding,\n       e.samples, e.humidity_n, e.ammonia_n, e.co2_n,\n       e.avg_temp_c, e.min_temp_c, e.max_temp_c,\n       e.avg_humidity_pct, e.avg_ammonia_ppm, e.max_ammonia_ppm,\n       e.avg_co2_ppm, e.max_co2_ppm, e.first_sample, e.last_sample\nFROM pig_houses h\nLEFT JOIN env e ON e.house_id = h.house_id\nLEFT JOIN stages s ON s.house_id = h.house_id\nORDER BY h.house_id;"
+          },
+          "status": "success",
+          "result": {
+            "sql": "WITH env AS (\n  SELECT house_id,\n         COUNT(*) AS samples,\n         COUNT(humidity_pct) AS humidity_n,\n         COUNT(ammonia_ppm) AS ammonia_n,\n         COUNT(co2_ppm) AS co2_n,\n         ROUND(AVG(temperature_c),2) AS avg_temp_c,\n         ROUND(MIN(temperature_c),2) AS min_temp_c,\n         ROUND(MAX(temperature_c),2) AS max_temp_c,\n         ROUND(AVG(humidity_pct),2) AS avg_humidity_pct,\n         ROUND(AVG(ammonia_ppm),2) AS avg_ammonia_ppm,\n         ROUND(MAX(ammonia_ppm),2) AS max_ammonia_ppm,\n         ROUND(AVG(co2_ppm),2) AS avg_co2_ppm,\n         ROUND(MAX(co2_ppm),2) AS max_co2_ppm,\n         MIN(observed_at) AS first_sample,\n         MAX(observed_at) AS last_sample\n  FROM environment_records\n  WHERE observed_at >= '2026-08-09 00:00:00'\n    AND observed_at < '2026-08-16 00:00:00'\n  GROUP BY house_id\n), stages AS (\n  SELECT house_id,\n         MAX(CASE WHEN growth_stage='nursery' THEN 1 ELSE 0 END) AS has_nursery,\n         MAX(CASE WHEN growth_stage='growing' THEN 1 ELSE 0 END) AS has_growing,\n         MAX(CASE WHEN growth_stage='fattening' THEN 1 ELSE 0 END) AS has_fattening,\n         MAX(CASE WHEN growth_stage='gestating' THEN 1 ELSE 0 END) AS has_gestating,\n         MAX(CASE WHEN growth_stage='lactating' THEN 1 ELSE 0 END) AS has_lactating,\n         MAX(CASE WHEN growth_stage='breeding' THEN 1 ELSE 0 END) AS has_breeding\n  FROM batch_history_periods\n  WHERE start_date <= '2026-08-15' AND end_date >= '2026-08-09'\n  GROUP BY house_id\n)\nSELECT h.house_id, h.name, h.house_type, h.current_count,\n       s.has_nursery, s.has_growing, s.has_fattening, s.has_gestating, s.has_lactating, s.has_breeding,\n       e.samples, e.humidity_n, e.ammonia_n, e.co2_n,\n       e.avg_temp_c, e.min_temp_c, e.max_temp_c,\n       e.avg_humidity_pct, e.avg_ammonia_ppm, e.max_ammonia_ppm,\n       e.avg_co2_ppm, e.max_co2_ppm, e.first_sample, e.last_sample\nFROM pig_houses h\nLEFT JOIN env e ON e.house_id = h.house_id\nLEFT JOIN stages s ON s.house_id = h.house_id\nORDER BY h.house_id;",
+            "columns": [
+              "house_id",
+              "name",
+              "house_type",
+              "current_count",
+              "has_nursery",
+              "has_growing",
+              "has_fattening",
+              "has_gestating",
+              "has_lactating",
+              "has_breeding",
+              "samples",
+              "humidity_n",
+              "ammonia_n",
+              "co2_n",
+              "avg_temp_c",
+              "min_temp_c",
+              "max_temp_c",
+              "avg_humidity_pct",
+              "avg_ammonia_ppm",
+              "max_ammonia_ppm",
+              "avg_co2_ppm",
+              "max_co2_ppm",
+              "first_sample",
+              "last_sample"
+            ],
+            "rows": [
+              [
+                "A01",
+                "1号育肥舍",
+                "fattening",
+                120,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                14,
+                14,
+                14,
+                14,
+                28.93,
+                24.0,
+                33.0,
+                77.43,
+                11.79,
+                13.0,
+                1745.0,
+                1930.0,
+                "2026-08-09 08:00:00",
+                "2026-08-15 14:00:00"
+              ],
+              [
+                "A02",
+                "2号生长舍",
+                "growing",
+                80,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                14,
+                14,
+                14,
+                14,
+                23.36,
+                21.0,
+                26.0,
+                65.79,
+                8.86,
+                10.0,
+                1580.0,
+                1710.0,
+                "2026-08-09 08:00:00",
+                "2026-08-15 14:00:00"
+              ],
+              [
+                "A03",
+                "3号育肥舍（高温对照）",
+                "fattening",
+                270,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                14,
+                14,
+                14,
+                14,
+                30.36,
+                28.0,
+                33.0,
+                77.79,
+                14.86,
+                16.0,
+                2380.0,
+                2510.0,
+                "2026-08-09 08:00:00",
+                "2026-08-15 14:00:00"
+              ],
+              [
+                "A04",
+                "4号育肥舍",
+                "fattening",
+                285,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                14,
+                14,
+                14,
+                14,
+                23.36,
+                21.0,
+                26.0,
+                65.79,
+                8.86,
+                10.0,
+                1580.0,
+                1710.0,
+                "2026-08-09 08:00:00",
+                "2026-08-15 14:00:00"
+              ],
+              [
+                "A05",
+                "5号生长舍",
+                "growing",
+                180,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                14,
+                14,
+                14,
+                14,
+                23.36,
+                21.0,
+                26.0,
+                65.79,
+                8.86,
+                10.0,
+                1580.0,
+                1710.0,
+                "2026-08-09 08:00:00",
+                "2026-08-15 14:00:00"
+              ],
+              [
+                "A06",
+                "6号保育舍",
+                "nursery",
+                150,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                14,
+                14,
+                14,
+                14,
+                26.36,
+                24.0,
+                29.0,
+                65.79,
+                8.86,
+                10.0,
+                1580.0,
+                1710.0,
+                "2026-08-09 08:00:00",
+                "2026-08-15 14:00:00"
+              ],
+              [
+                "B01",
+                "种母猪舍",
+                "breeding",
+                3,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                14,
+                14,
+                14,
+                14,
+                23.36,
+                21.0,
+                26.0,
+                65.79,
+                8.86,
+                10.0,
+                1580.0,
+                1710.0,
+                "2026-08-09 08:00:00",
+                "2026-08-15 14:00:00"
+              ],
+              [
+                "B02",
+                "2号种母猪舍",
+                "breeding",
+                17,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                14,
+                14,
+                14,
+                14,
+                23.36,
+                21.0,
+                26.0,
+                65.79,
+                8.86,
+                10.0,
+                1580.0,
+                1710.0,
+                "2026-08-09 08:00:00",
+                "2026-08-15 14:00:00"
+              ]
+            ],
+            "row_count": 8,
+            "truncated": false,
+            "truncation_reason": null,
+            "elapsed_ms": 2.41
+          }
+        },
+        {
+          "tool_call_id": "call_6f5f86997bda4849a5965ec59f905291",
+          "round": 4,
+          "name": "analyze_environment",
+          "arguments": {
+            "house_id": "A01",
+            "start": "2026-08-09",
+            "end": "2026-08-15",
+            "stage": "fattening"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_9a1b5791ec964b9c9cb31dd663c3a41a",
+          "round": 4,
+          "name": "analyze_environment",
+          "arguments": {
+            "house_id": "A02",
+            "start": "2026-08-09",
+            "end": "2026-08-15"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_b876b4e7192d41d883e3ac033fef7b3f",
+          "round": 4,
+          "name": "analyze_environment",
+          "arguments": {
+            "house_id": "A03",
+            "start": "2026-08-09",
+            "end": "2026-08-15",
+            "stage": "fattening"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_e1816703a2da4ac39800a6f2dbeaae53",
+          "round": 4,
+          "name": "analyze_environment",
+          "arguments": {
+            "house_id": "A04",
+            "start": "2026-08-09",
+            "end": "2026-08-15",
+            "stage": "fattening"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_4697ac76c2904121aa591426cbdad607",
+          "round": 4,
+          "name": "analyze_environment",
+          "arguments": {
+            "house_id": "A05",
+            "start": "2026-08-09",
+            "end": "2026-08-15",
+            "stage": "growing"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_bfdc2eff5bec4cb4ab41d05dd16b5548",
+          "round": 4,
+          "name": "analyze_environment",
+          "arguments": {
+            "house_id": "A06",
+            "start": "2026-08-09",
+            "end": "2026-08-15",
+            "stage": "nursery"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_b36d2e536eaa4c44990d1a75602813d9",
+          "round": 4,
+          "name": "analyze_environment",
+          "arguments": {
+            "house_id": "B01",
+            "start": "2026-08-09",
+            "end": "2026-08-15"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_edb561da114b448bb904bdfdb1430e51",
+          "round": 4,
+          "name": "analyze_environment",
+          "arguments": {
+            "house_id": "B02",
+            "start": "2026-08-09",
+            "end": "2026-08-15"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_5a9c85fb53d3480b9c455af6721087a0",
+          "round": 5,
+          "name": "search_knowledge",
+          "arguments": {
+            "domains": [
+              "environment"
+            ],
+            "query": "猪舍高温高湿、氨气和二氧化碳偏高时，通风降温饮水及监测管理建议",
+            "top_k": 3
+          },
+          "status": "success"
+        }
+      ]
+    },
+    {
+      "id": "31f00cd3d0ff40e0a797f02255924633",
+      "question": "比较不同品种母猪的平均窝产活仔数，并筛选值得重点观察的母猪。",
+      "status": "completed",
+      "created_at": "2026-12-02T21:38:00+08:00",
+      "updated_at": "2026-12-02T21:38:44+08:00",
+      "limited_conclusion": false,
+      "error": null,
+      "loaded_skills": [
+        "breeding"
+      ],
+      "report": "**关键结论**　按共同的第2～4胎、窝次等权比较：大白9头27窝，平均窝产活仔13.19头；长白6头18窝为13.00头；杜洛克5头15窝为12.33头。大白略高，但品种样本量不同，差异仅作表型描述。\n\n**处理建议**　优先观察S014（长白）和S019（大白）：两者3胎平均均为15.33头活仔，且平均断奶14.33头；S004活仔表现并列领先，可列第二梯队。S009是杜洛克品种内领先个体，建议保留观察，但重点复核死胎及分娩管理。\n\n**异常与可能原因**　各品种第4胎均高于第2～3胎，说明胎次构成会影响品种比较。窝产活仔还可能受配种、公猪、健康和分娩管理影响；断奶指标也可能受寄养干扰[1]。\n\n**必要限制**　每头仅有3窝记录，尚不足以据此留种或淘汰。以上是繁殖表型，不是遗传育种值；正式选育还需结合系谱、性能测定、健康记录及遗传评估[2]。",
+      "citations": [
+        {
+          "kind": "knowledge",
+          "chunk_id": 6,
+          "document_id": "K06",
+          "title": "MSD Veterinary Manual｜Measures of Reproductive Performance in Swine Relative to Industry Averages",
+          "content": "# MSD Veterinary Manual｜Measures of Reproductive Performance in Swine Relative to Industry Averages\n\n资料编号：K06\n领域：breeding\n发布日期：2019年数据基准；网页未标日期\n来源网址：https://www.msdvetmanual.com/multimedia/table/measures-of-reproductive-performance-in-swine-relative-to-industry-averages\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n常见繁殖指标包括每窝活产数、每头分娩母猪断奶仔猪数等；寄养母猪会改变断奶指标的解释。其行业基准来自特定历史群体，不应直接作为三头模拟母猪的统一选种标准。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+          "source_url": "https://www.msdvetmanual.com/multimedia/table/measures-of-reproductive-performance-in-swine-relative-to-industry-averages",
+          "location": "全文",
+          "source_id": "K06",
+          "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+          "id": 1,
+          "label": "[1]"
+        },
+        {
+          "kind": "knowledge",
+          "chunk_id": 5,
+          "document_id": "K05",
+          "title": "辽宁省农业农村厅｜关于开展省级生猪核心育种场遴选工作的通知",
+          "content": "# 辽宁省农业农村厅｜关于开展省级生猪核心育种场遴选工作的通知\n\n资料编号：K05\n领域：breeding\n发布日期：2023-02-27（网页路径日期）\n来源网址：https://nync.ln.gov.cn/nync/index/zwgk/zszdgkwj/2023022714532252686/index.shtml\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n附件2第五部分包含母猪繁殖性能记录，如窝数、总产仔数、产活仔数、断奶日龄和育成仔猪数。核心育种还要求系谱、性能测定和遗传评估等资料。仅用历史产仔数据可比较表型表现，不可据此认定遗传育种值。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+          "source_url": "https://nync.ln.gov.cn/nync/index/zwgk/zszdgkwj/2023022714532252686/index.shtml",
+          "location": "全文",
+          "source_id": "K05",
+          "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+          "id": 2,
+          "label": "[2]"
+        }
+      ],
+      "round_tools": [
+        {
+          "round": 1,
+          "available_tools": [
+            "ask_user",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [],
+          "final_only": false
+        },
+        {
+          "round": 2,
+          "available_tools": [
+            "ask_user",
+            "compare_reproduction",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "breeding"
+          ],
+          "final_only": false
+        },
+        {
+          "round": 3,
+          "available_tools": [
+            "ask_user",
+            "compare_reproduction",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "breeding"
+          ],
+          "final_only": false
+        },
+        {
+          "round": 4,
+          "available_tools": [
+            "ask_user",
+            "compare_reproduction",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "breeding"
+          ],
+          "final_only": false
+        },
+        {
+          "round": 5,
+          "available_tools": [
+            "ask_user",
+            "compare_reproduction",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "breeding"
+          ],
+          "final_only": false
+        }
+      ],
+      "tool_calls": [
+        {
+          "tool_call_id": "call_c8a6719815724a90ab0d1e9b8ad1e4cc",
+          "round": 1,
+          "name": "get_database_schema",
+          "arguments": {},
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_d509a716a4ce4271a0f7ae574f24a5f4",
+          "round": 1,
+          "name": "load_skill",
+          "arguments": {
+            "name": "breeding"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_0bf5d67cfb544459bfb5611ad4039d26",
+          "round": 2,
+          "name": "execute_readonly_sql",
+          "arguments": {
+            "sql": "WITH female_records AS (\n  SELECT bp.pig_id, bp.breed, rr.parity, rr.born_alive, rr.total_born, rr.weaned\n  FROM breeding_pigs bp\n  JOIN reproduction_records rr ON rr.pig_id = bp.pig_id\n  WHERE bp.sex = 'female'\n)\nSELECT breed, parity,\n       COUNT(DISTINCT pig_id) AS sow_count,\n       COUNT(*) AS litter_count,\n       ROUND(AVG(born_alive), 2) AS avg_born_alive,\n       MIN(born_alive) AS min_born_alive,\n       MAX(born_alive) AS max_born_alive\nFROM female_records\nGROUP BY breed, parity\nORDER BY breed, parity;"
+          },
+          "status": "success",
+          "result": {
+            "sql": "WITH female_records AS (\n  SELECT bp.pig_id, bp.breed, rr.parity, rr.born_alive, rr.total_born, rr.weaned\n  FROM breeding_pigs bp\n  JOIN reproduction_records rr ON rr.pig_id = bp.pig_id\n  WHERE bp.sex = 'female'\n)\nSELECT breed, parity,\n       COUNT(DISTINCT pig_id) AS sow_count,\n       COUNT(*) AS litter_count,\n       ROUND(AVG(born_alive), 2) AS avg_born_alive,\n       MIN(born_alive) AS min_born_alive,\n       MAX(born_alive) AS max_born_alive\nFROM female_records\nGROUP BY breed, parity\nORDER BY breed, parity;",
+            "columns": [
+              "breed",
+              "parity",
+              "sow_count",
+              "litter_count",
+              "avg_born_alive",
+              "min_born_alive",
+              "max_born_alive"
+            ],
+            "rows": [
+              [
+                "大白",
+                2,
+                9,
+                9,
+                12.78,
+                10,
+                15
+              ],
+              [
+                "大白",
+                3,
+                9,
+                9,
+                13.0,
+                11,
+                15
+              ],
+              [
+                "大白",
+                4,
+                9,
+                9,
+                13.78,
+                10,
+                16
+              ],
+              [
+                "杜洛克",
+                2,
+                5,
+                5,
+                12.0,
+                10,
+                14
+              ],
+              [
+                "杜洛克",
+                3,
+                5,
+                5,
+                12.0,
+                10,
+                14
+              ],
+              [
+                "杜洛克",
+                4,
+                5,
+                5,
+                13.0,
+                11,
+                15
+              ],
+              [
+                "长白",
+                2,
+                6,
+                6,
+                12.67,
+                11,
+                15
+              ],
+              [
+                "长白",
+                3,
+                6,
+                6,
+                12.67,
+                11,
+                15
+              ],
+              [
+                "长白",
+                4,
+                6,
+                6,
+                13.67,
+                12,
+                16
+              ]
+            ],
+            "row_count": 9,
+            "truncated": false,
+            "truncation_reason": null,
+            "elapsed_ms": 1.21
+          }
+        },
+        {
+          "tool_call_id": "call_e3d296bbe72f45f580cbb9adca6fe897",
+          "round": 3,
+          "name": "execute_readonly_sql",
+          "arguments": {
+            "sql": "WITH sow_stats AS (\n  SELECT bp.pig_id, bp.breed,\n         COUNT(*) AS litter_count,\n         MIN(rr.parity) AS parity_min,\n         MAX(rr.parity) AS parity_max,\n         AVG(rr.born_alive) AS avg_born_alive,\n         AVG(rr.total_born) AS avg_total_born,\n         SUM(rr.born_alive)*100.0/NULLIF(SUM(rr.total_born),0) AS born_alive_rate,\n         COUNT(rr.weaned) AS weaned_litters,\n         AVG(rr.weaned) AS avg_weaned\n  FROM breeding_pigs bp\n  JOIN reproduction_records rr ON rr.pig_id=bp.pig_id\n  WHERE bp.sex='female' AND rr.parity BETWEEN 2 AND 4\n  GROUP BY bp.pig_id, bp.breed\n), breed_stats AS (\n  SELECT bp.breed,\n         COUNT(DISTINCT bp.pig_id) AS sow_count,\n         COUNT(*) AS litter_count,\n         AVG(rr.born_alive) AS breed_avg_born_alive\n  FROM breeding_pigs bp\n  JOIN reproduction_records rr ON rr.pig_id=bp.pig_id\n  WHERE bp.sex='female' AND rr.parity BETWEEN 2 AND 4\n  GROUP BY bp.breed\n)\nSELECT s.pig_id, s.breed, s.litter_count, s.parity_min, s.parity_max,\n       ROUND(s.avg_born_alive,2) AS avg_born_alive,\n       ROUND(b.breed_avg_born_alive,2) AS breed_avg_born_alive,\n       ROUND(s.avg_born_alive-b.breed_avg_born_alive,2) AS diff_vs_breed,\n       ROUND(s.avg_total_born,2) AS avg_total_born,\n       ROUND(s.born_alive_rate,1) AS born_alive_rate_pct,\n       s.weaned_litters, ROUND(s.avg_weaned,2) AS avg_weaned\nFROM sow_stats s JOIN breed_stats b ON b.breed=s.breed\nORDER BY s.avg_born_alive DESC, s.born_alive_rate DESC, s.pig_id;"
+          },
+          "status": "success",
+          "result": {
+            "sql": "WITH sow_stats AS (\n  SELECT bp.pig_id, bp.breed,\n         COUNT(*) AS litter_count,\n         MIN(rr.parity) AS parity_min,\n         MAX(rr.parity) AS parity_max,\n         AVG(rr.born_alive) AS avg_born_alive,\n         AVG(rr.total_born) AS avg_total_born,\n         SUM(rr.born_alive)*100.0/NULLIF(SUM(rr.total_born),0) AS born_alive_rate,\n         COUNT(rr.weaned) AS weaned_litters,\n         AVG(rr.weaned) AS avg_weaned\n  FROM breeding_pigs bp\n  JOIN reproduction_records rr ON rr.pig_id=bp.pig_id\n  WHERE bp.sex='female' AND rr.parity BETWEEN 2 AND 4\n  GROUP BY bp.pig_id, bp.breed\n), breed_stats AS (\n  SELECT bp.breed,\n         COUNT(DISTINCT bp.pig_id) AS sow_count,\n         COUNT(*) AS litter_count,\n         AVG(rr.born_alive) AS breed_avg_born_alive\n  FROM breeding_pigs bp\n  JOIN reproduction_records rr ON rr.pig_id=bp.pig_id\n  WHERE bp.sex='female' AND rr.parity BETWEEN 2 AND 4\n  GROUP BY bp.breed\n)\nSELECT s.pig_id, s.breed, s.litter_count, s.parity_min, s.parity_max,\n       ROUND(s.avg_born_alive,2) AS avg_born_alive,\n       ROUND(b.breed_avg_born_alive,2) AS breed_avg_born_alive,\n       ROUND(s.avg_born_alive-b.breed_avg_born_alive,2) AS diff_vs_breed,\n       ROUND(s.avg_total_born,2) AS avg_total_born,\n       ROUND(s.born_alive_rate,1) AS born_alive_rate_pct,\n       s.weaned_litters, ROUND(s.avg_weaned,2) AS avg_weaned\nFROM sow_stats s JOIN breed_stats b ON b.breed=s.breed\nORDER BY s.avg_born_alive DESC, s.born_alive_rate DESC, s.pig_id;",
+            "columns": [
+              "pig_id",
+              "breed",
+              "litter_count",
+              "parity_min",
+              "parity_max",
+              "avg_born_alive",
+              "breed_avg_born_alive",
+              "diff_vs_breed",
+              "avg_total_born",
+              "born_alive_rate_pct",
+              "weaned_litters",
+              "avg_weaned"
+            ],
+            "rows": [
+              [
+                "S004",
+                "大白",
+                3,
+                2,
+                4,
+                15.33,
+                13.19,
+                2.15,
+                16.33,
+                93.9,
+                3,
+                13.33
+              ],
+              [
+                "S014",
+                "长白",
+                3,
+                2,
+                4,
+                15.33,
+                13.0,
+                2.33,
+                16.33,
+                93.9,
+                3,
+                14.33
+              ],
+              [
+                "S019",
+                "大白",
+                3,
+                2,
+                4,
+                15.33,
+                13.19,
+                2.15,
+                16.33,
+                93.9,
+                3,
+                14.33
+              ],
+              [
+                "S008",
+                "长白",
+                3,
+                2,
+                4,
+                14.33,
+                13.0,
+                1.33,
+                15.33,
+                93.5,
+                3,
+                12.33
+              ],
+              [
+                "S013",
+                "大白",
+                3,
+                2,
+                4,
+                14.33,
+                13.19,
+                1.15,
+                15.33,
+                93.5,
+                3,
+                13.33
+              ],
+              [
+                "S009",
+                "杜洛克",
+                3,
+                2,
+                4,
+                14.33,
+                12.33,
+                2.0,
+                16.33,
+                87.8,
+                3,
+                13.33
+              ],
+              [
+                "S001",
+                "大白",
+                3,
+                2,
+                4,
+                14.0,
+                13.19,
+                0.81,
+                15.0,
+                93.3,
+                3,
+                12.67
+              ],
+              [
+                "S007",
+                "大白",
+                3,
+                2,
+                4,
+                13.33,
+                13.19,
+                0.15,
+                14.33,
+                93.0,
+                3,
+                12.33
+              ],
+              [
+                "S017",
+                "长白",
+                3,
+                2,
+                4,
+                13.33,
+                13.0,
+                0.33,
+                14.33,
+                93.0,
+                3,
+                12.33
+              ],
+              [
+                "S018",
+                "杜洛克",
+                3,
+                2,
+                4,
+                13.33,
+                12.33,
+                1.0,
+                15.33,
+                87.0,
+                3,
+                12.33
+              ],
+              [
+                "S011",
+                "长白",
+                3,
+                2,
+                4,
+                12.33,
+                13.0,
+                -0.67,
+                13.33,
+                92.5,
+                3,
+                11.33
+              ],
+              [
+                "S016",
+                "大白",
+                3,
+                2,
+                4,
+                12.33,
+                13.19,
+                -0.85,
+                13.33,
+                92.5,
+                3,
+                10.33
+              ],
+              [
+                "S002",
+                "大白",
+                3,
+                2,
+                4,
+                12.33,
+                13.19,
+                -0.85,
+                14.0,
+                88.1,
+                3,
+                10.67
+              ],
+              [
+                "S012",
+                "杜洛克",
+                3,
+                2,
+                4,
+                12.33,
+                12.33,
+                0.0,
+                14.33,
+                86.0,
+                3,
+                10.33
+              ],
+              [
+                "S005",
+                "长白",
+                3,
+                2,
+                4,
+                11.33,
+                13.0,
+                -1.67,
+                12.33,
+                91.9,
+                3,
+                10.33
+              ],
+              [
+                "S010",
+                "大白",
+                3,
+                2,
+                4,
+                11.33,
+                13.19,
+                -1.85,
+                12.33,
+                91.9,
+                3,
+                10.33
+              ],
+              [
+                "S020",
+                "长白",
+                3,
+                2,
+                4,
+                11.33,
+                13.0,
+                -1.67,
+                12.33,
+                91.9,
+                3,
+                9.33
+              ],
+              [
+                "S006",
+                "杜洛克",
+                3,
+                2,
+                4,
+                11.33,
+                12.33,
+                -1.0,
+                13.33,
+                85.0,
+                3,
+                10.33
+              ],
+              [
+                "S003",
+                "大白",
+                3,
+                2,
+                4,
+                10.33,
+                13.19,
+                -2.85,
+                12.33,
+                83.8,
+                3,
+                8.67
+              ],
+              [
+                "S015",
+                "杜洛克",
+                3,
+                2,
+                4,
+                10.33,
+                12.33,
+                -2.0,
+                12.33,
+                83.8,
+                3,
+                9.33
+              ]
+            ],
+            "row_count": 20,
+            "truncated": false,
+            "truncation_reason": null,
+            "elapsed_ms": 4.36
+          }
+        },
+        {
+          "tool_call_id": "call_f8e31738b8d34fda8ffb791c0e78221b",
+          "round": 3,
+          "name": "search_knowledge",
+          "arguments": {
+            "domains": [
+              "breeding"
+            ],
+            "query": "母猪繁殖表型筛选时，如何解释窝产活仔数、胎次和小样本，为什么不能仅凭表型均值作育种淘汰或留种决策？",
+            "top_k": 3
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_23f8f64498cd4792840b432fdc1769c1",
+          "round": 4,
+          "name": "compare_reproduction",
+          "arguments": {
+            "pig_ids": [
+              "S004",
+              "S014",
+              "S019",
+              "S009"
+            ],
+            "parity_min": 2,
+            "parity_max": 4
+          },
+          "status": "success"
+        }
+      ]
+    },
+    {
+      "id": "41aaa8703cf144dc91e825e1e9523908",
+      "question": "查询体重最高的三个育肥猪群，估算达到110公斤的时间。",
+      "status": "completed",
+      "created_at": "2026-12-02T21:38:19+08:00",
+      "updated_at": "2026-12-02T21:38:48+08:00",
+      "limited_conclusion": false,
+      "error": null,
+      "loaded_skills": [
+        "production"
+      ],
+      "report": "截至 **2026-08-15**，当前育肥阶段均重最高的三个猪群及达到 **110 kg/头** 的估算如下：\n\n| 排名 | 猪群 | 当前均重 | 近期日增重 | 预计还需 | 预计达到日期 |\n|---|---|---:|---:|---:|---|\n| 1 | PG-003（育肥03批） | 104.31 kg/头 | 0.85 kg/头/天 | 7天 | 2026-08-22 |\n| 2 | PG-005（育肥05批） | 93.29 kg/头 | 0.60 kg/头/天 | 28天 | 2026-09-12 |\n| 3 | PG-004（育肥04批） | 92.33 kg/头 | 0.54 kg/头/天 | 33天 | 2026-09-17 |\n\n**必要限制：**估算依据为 **2026-08-14至08-15** 的最近1天称重增速，并假设后续日增重保持不变；历史记录确认该周期群体成员连续。由于观察周期仅1天，结果对单次称重波动较敏感，实际达到日期还会受采食、环境和健康状况影响，建议后续称重后滚动更新。",
+      "citations": [],
+      "round_tools": [
+        {
+          "round": 1,
+          "available_tools": [
+            "ask_user",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [],
+          "final_only": false
+        },
+        {
+          "round": 2,
+          "available_tools": [
+            "analyze_growth",
+            "ask_user",
+            "compare_growth_periods",
+            "estimate_market_days",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "production"
+          ],
+          "final_only": false
+        },
+        {
+          "round": 3,
+          "available_tools": [
+            "analyze_growth",
+            "ask_user",
+            "compare_growth_periods",
+            "estimate_market_days",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "production"
+          ],
+          "final_only": false
+        },
+        {
+          "round": 4,
+          "available_tools": [
+            "analyze_growth",
+            "ask_user",
+            "compare_growth_periods",
+            "estimate_market_days",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "production"
+          ],
+          "final_only": false
+        }
+      ],
+      "tool_calls": [
+        {
+          "tool_call_id": "call_bf64626d99c94b3eb5879ede1c40b3c3",
+          "round": 1,
+          "name": "get_database_schema",
+          "arguments": {},
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_aebfe74a1b9e4fee99f4910a78996ef4",
+          "round": 1,
+          "name": "load_skill",
+          "arguments": {
+            "name": "production"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_745cf042a45746e0ba04e0d822368250",
+          "round": 2,
+          "name": "execute_readonly_sql",
+          "arguments": {
+            "sql": "WITH ranked AS (\n  SELECT batch_id, name, avg_weight_kg AS current_avg_weight_kg, count, house_id, as_of_date,\n         ROW_NUMBER() OVER (ORDER BY avg_weight_kg DESC, batch_id) AS rn\n  FROM pig_batches\n  WHERE growth_stage = 'fattening'\n), recent_growth AS (\n  SELECT g.batch_id, g.date, g.avg_weight_kg, g.count,\n         ROW_NUMBER() OVER (PARTITION BY g.batch_id ORDER BY g.date DESC) AS seq\n  FROM growth_records g\n  JOIN ranked r ON r.batch_id = g.batch_id AND r.rn <= 3\n  WHERE g.date <= (SELECT as_of_date FROM ranked rr WHERE rr.batch_id = g.batch_id)\n)\nSELECT r.rn, r.batch_id, r.name, r.current_avg_weight_kg, r.count AS current_count,\n       r.house_id, r.as_of_date,\n       MAX(CASE WHEN rg.seq = 2 THEN rg.date END) AS start_date,\n       MAX(CASE WHEN rg.seq = 2 THEN rg.avg_weight_kg END) AS start_weight_kg,\n       MAX(CASE WHEN rg.seq = 1 THEN rg.date END) AS end_date,\n       MAX(CASE WHEN rg.seq = 1 THEN rg.avg_weight_kg END) AS end_weight_kg\nFROM ranked r\nLEFT JOIN recent_growth rg ON rg.batch_id = r.batch_id AND rg.seq <= 2\nWHERE r.rn <= 3\nGROUP BY r.rn, r.batch_id, r.name, r.current_avg_weight_kg, r.count, r.house_id, r.as_of_date\nORDER BY r.rn;"
+          },
+          "status": "success",
+          "result": {
+            "sql": "WITH ranked AS (\n  SELECT batch_id, name, avg_weight_kg AS current_avg_weight_kg, count, house_id, as_of_date,\n         ROW_NUMBER() OVER (ORDER BY avg_weight_kg DESC, batch_id) AS rn\n  FROM pig_batches\n  WHERE growth_stage = 'fattening'\n), recent_growth AS (\n  SELECT g.batch_id, g.date, g.avg_weight_kg, g.count,\n         ROW_NUMBER() OVER (PARTITION BY g.batch_id ORDER BY g.date DESC) AS seq\n  FROM growth_records g\n  JOIN ranked r ON r.batch_id = g.batch_id AND r.rn <= 3\n  WHERE g.date <= (SELECT as_of_date FROM ranked rr WHERE rr.batch_id = g.batch_id)\n)\nSELECT r.rn, r.batch_id, r.name, r.current_avg_weight_kg, r.count AS current_count,\n       r.house_id, r.as_of_date,\n       MAX(CASE WHEN rg.seq = 2 THEN rg.date END) AS start_date,\n       MAX(CASE WHEN rg.seq = 2 THEN rg.avg_weight_kg END) AS start_weight_kg,\n       MAX(CASE WHEN rg.seq = 1 THEN rg.date END) AS end_date,\n       MAX(CASE WHEN rg.seq = 1 THEN rg.avg_weight_kg END) AS end_weight_kg\nFROM ranked r\nLEFT JOIN recent_growth rg ON rg.batch_id = r.batch_id AND rg.seq <= 2\nWHERE r.rn <= 3\nGROUP BY r.rn, r.batch_id, r.name, r.current_avg_weight_kg, r.count, r.house_id, r.as_of_date\nORDER BY r.rn;",
+            "columns": [
+              "rn",
+              "batch_id",
+              "name",
+              "current_avg_weight_kg",
+              "current_count",
+              "house_id",
+              "as_of_date",
+              "start_date",
+              "start_weight_kg",
+              "end_date",
+              "end_weight_kg"
+            ],
+            "rows": [
+              [
+                1,
+                "PG-003",
+                "育肥03批",
+                104.31,
+                100,
+                "A04",
+                "2026-08-15",
+                "2026-08-14",
+                103.46,
+                "2026-08-15",
+                104.31
+              ],
+              [
+                2,
+                "PG-005",
+                "育肥05批",
+                93.29,
+                95,
+                "A04",
+                "2026-08-15",
+                "2026-08-14",
+                92.69,
+                "2026-08-15",
+                93.29
+              ],
+              [
+                3,
+                "PG-004",
+                "育肥04批",
+                92.33,
+                90,
+                "A03",
+                "2026-08-15",
+                "2026-08-14",
+                91.79,
+                "2026-08-15",
+                92.33
+              ]
+            ],
+            "row_count": 3,
+            "truncated": false,
+            "truncation_reason": null,
+            "elapsed_ms": 4.67
+          }
+        },
+        {
+          "tool_call_id": "call_aa3e585142c74421aa00a72f629bc3b8",
+          "round": 3,
+          "name": "estimate_market_days",
+          "arguments": {
+            "batch_id": "PG-003",
+            "start": "2026-08-14",
+            "end": "2026-08-15",
+            "target_weight_kg": 110
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_ed3adc81547347ed9bfa72dafea84028",
+          "round": 3,
+          "name": "estimate_market_days",
+          "arguments": {
+            "batch_id": "PG-005",
+            "start": "2026-08-14",
+            "end": "2026-08-15",
+            "target_weight_kg": 110
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_1d91072c0d1a4700ae8b40febf13dae8",
+          "round": 3,
+          "name": "estimate_market_days",
+          "arguments": {
+            "batch_id": "PG-004",
+            "start": "2026-08-14",
+            "end": "2026-08-15",
+            "target_weight_kg": 110
+          },
+          "status": "success"
+        }
+      ]
+    },
+    {
+      "id": "2cde2582ddbb492aadf7dcb5cdb390b0",
+      "question": "比较育肥猪群8月1日至8日、8月8日至15日的生产表现，筛选增重及采食下降的猪群，并结合营养和环境记录提出排查建议。",
+      "status": "completed",
+      "created_at": "2026-12-02T21:46:12+08:00",
+      "updated_at": "2026-12-02T21:47:32+08:00",
+      "limited_conclusion": false,
+      "error": null,
+      "loaded_skills": [
+        "environment",
+        "nutrition",
+        "production"
+      ],
+      "report": "**关键结论**　按日末称重周期比较，耗料分别取8月2—8日、9—15日。6个固定群体育肥批次可有效比较；同时出现增重和采食下降的是PG-004、PG-001、PG-005，其中PG-004最突出：日增重下降36.5%、采食下降21.4%；PG-005采食仅降0.2%，更接近“增重下降、采食基本稳定”。PG-008因期间更换群体标识，不纳入有效比较。\n\n**处理建议**　①优先检查PG-004所在A03舍风机、进风口、喷淋及水压流量，并在清凉时段饲喂；该舍9日起温湿度及气体采样同步升高，PG-006也出现增重下降，提示舍级环境值得优先排查。高温可能降低采食并拖慢生长[3][4]。②PG-001同步核查A01降温、饮水和料槽；其日粮粗蛋白13%，低于该体重段14%的指南目标[1]。③PG-005环境和采食较稳定，但粗蛋白由15%降至12%，应复核配方切换、原料称量、混合均匀度及健康状况。\n\n**异常与可能原因**　PG-004、PG-001的采食与增重同步下行，更符合环境负荷或供水、饲喂受限的排查方向；PG-005则更偏向日粮变化、健康或称重偏差。同期变化只表示相关性，不能据此确认唯一原因。\n\n**必要限制**　环境每天仅两个采样时点，最高采样值不代表全天最高或持续暴露[6]；未确认“高温天气管理场景”，故未作正式超范围判定。PG-001缺消化能记录，无法评价能量供给；指南目标不是法规限值。",
+      "citations": [
+        {
+          "kind": "standard",
+          "standard_id": "REF-N02",
+          "title": "REF-N02 crude_protein_pct",
+          "content": "{\"conditions\": \"60≤体重≤80；饲料质量百分比；参考目标而非最低限值\", \"domain\": \"nutrition\", \"locator\": \"第1项\", \"lower\": 14.0, \"metric\": \"crude_protein_pct\", \"reference_type\": \"guidance\", \"source_id\": \"K01\", \"source_url\": \"https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html\", \"stage\": \"fattening\", \"standard_id\": \"REF-N02\", \"status\": \"active\", \"unit\": \"%\", \"upper\": 14.0, \"weight_max_inclusive\": 1, \"weight_max_kg\": 80.0, \"weight_min_inclusive\": 1, \"weight_min_kg\": 60.0}",
+          "source_url": "https://nyncw.sh.gov.cn/bwbdxml/20240221/1cf49539d01d4f4ea6f12f6d1ff65377.html",
+          "location": "第1项",
+          "source_id": "K01",
+          "source_note": "专业指南参考目标或最适范围，不是法规强制限值。",
+          "id": 1,
+          "label": "[1]"
+        },
+        {
+          "kind": "knowledge",
+          "chunk_id": 4,
+          "document_id": "K04",
+          "title": "University of Minnesota Extension｜Heat stress in swine affects production",
+          "content": "# University of Minnesota Extension｜Heat stress in swine affects production\n\n资料编号：K04\n领域：environment,production,nutrition\n发布日期：网页未标日期\n来源网址：https://extension.umn.edu/agriculture/animals-and-livestock/swine/heat-stress-in-swine-affects-production\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n较重的育肥猪和种猪对热环境较敏感；高温下猪可能通过减少摄食降低产热，持续热负荷可影响生产及繁殖表现。结合温度记录、饮水、通风与猪只状态进行排查；同期变化不能单独证明具体猪群的因果关系。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+          "source_url": "https://extension.umn.edu/agriculture/animals-and-livestock/swine/heat-stress-in-swine-affects-production",
+          "location": "全文",
+          "source_id": "K04",
+          "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+          "id": 3,
+          "label": "[3]"
+        },
+        {
+          "kind": "knowledge",
+          "chunk_id": 3,
+          "document_id": "K03",
+          "title": "湖南省农业农村厅｜高温天气对养猪生产的影响及安全生产措施",
+          "content": "# 湖南省农业农村厅｜高温天气对养猪生产的影响及安全生产措施\n\n资料编号：K03\n领域：environment\n发布日期：2024-08-13\n来源网址：https://agri.hunan.gov.cn/agri/xxgk/yjgl/202408/t20240813_33430598.html\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n高温可伴随食欲降低、生长放缓和饲料利用表现下降。资料给出育肥猪最适温度19～22 ℃，保育仔猪22～25 ℃，妊娠母猪18～21 ℃。应结合现场条件检查通风降温、供水及饲料储存，安排较凉时段饲喂。最适温度不是法定合格限值，单次超出不能诊断热应激。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+          "source_url": "https://agri.hunan.gov.cn/agri/xxgk/yjgl/202408/t20240813_33430598.html",
+          "location": "全文",
+          "source_id": "K03",
+          "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+          "id": 4,
+          "label": "[4]"
+        },
+        {
+          "kind": "knowledge",
+          "chunk_id": 8,
+          "document_id": "K08",
+          "title": "湖北省农业事业发展中心｜生猪设施化精细养殖技术",
+          "content": "# 湖北省农业事业发展中心｜生猪设施化精细养殖技术\n\n资料编号：K08\n领域：environment\n发布日期：2025-04-10\n来源网址：https://hbnysy.hubei.gov.cn/bmdt/ztzl/nykjcs/xmnykjcs/xmjs/202504/t20250410_5610258.shtml\n查阅日期：2026-11-28\n资料性质：根据公开网页整理的中文摘要，非原文全文、非国家标准。\n\n## 可检索知识\n\n猪舍温湿度监测位置应有代表性，气体监测宜覆盖舍区不同位置。环境分析结合监测点、养殖阶段和通风管理。本演示只有每天两个采样时刻，不能推断全天最高温、连续暴露时间或全舍平均状态。\n\n引用时标注“资料整理摘要”，点击来源网址查阅原文。",
+          "source_url": "https://hbnysy.hubei.gov.cn/bmdt/ztzl/nykjcs/xmnykjcs/xmjs/202504/t20250410_5610258.shtml",
+          "location": "全文",
+          "source_id": "K08",
+          "source_note": "根据公开网页整理的中文摘要，非原文全文、非国家标准。",
+          "id": 6,
+          "label": "[6]"
+        }
+      ],
+      "round_tools": [
+        {
+          "round": 1,
+          "available_tools": [
+            "ask_user",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [],
+          "final_only": false
+        },
+        {
+          "round": 2,
+          "available_tools": [
+            "ask_user",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [],
+          "final_only": false
+        },
+        {
+          "round": 3,
+          "available_tools": [
+            "ask_user",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [],
+          "final_only": false
+        },
+        {
+          "round": 4,
+          "available_tools": [
+            "analyze_environment",
+            "analyze_growth",
+            "analyze_nutrition",
+            "analyze_temporary_nutrition",
+            "ask_user",
+            "compare_growth_periods",
+            "estimate_market_days",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "environment",
+            "nutrition",
+            "production"
+          ],
+          "final_only": false
+        },
+        {
+          "round": 5,
+          "available_tools": [
+            "analyze_environment",
+            "analyze_growth",
+            "analyze_nutrition",
+            "analyze_temporary_nutrition",
+            "ask_user",
+            "compare_growth_periods",
+            "estimate_market_days",
+            "execute_readonly_sql",
+            "find_objects",
+            "get_database_schema",
+            "get_object_details",
+            "load_skill",
+            "query_reference_standards",
+            "search_knowledge"
+          ],
+          "loaded_skills": [
+            "environment",
+            "nutrition",
+            "production"
+          ],
+          "final_only": false
+        }
+      ],
+      "tool_calls": [
+        {
+          "tool_call_id": "call_e4caba92ffea4fb88d8307dfeafab0e0",
+          "round": 1,
+          "name": "get_database_schema",
+          "arguments": {},
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_510495f22b6b4e2797ed79daf1a1d0ae",
+          "round": 2,
+          "name": "execute_readonly_sql",
+          "arguments": {
+            "sql": "WITH hist AS (\n  SELECT batch_id,\n         SUM(julianday(MIN(end_date,'2026-08-15'))-julianday(MAX(start_date,'2026-08-01'))+1) AS covered_days,\n         COUNT(DISTINCT CASE WHEN cohort_id IS NOT NULL THEN cohort_id END) AS cohort_n,\n         SUM(CASE WHEN cohort_id IS NULL THEN 1 ELSE 0 END) AS null_cohort_segments,\n         SUM(CASE WHEN growth_stage<>'fattening' THEN 1 ELSE 0 END) AS non_fattening_segments,\n         COUNT(DISTINCT house_id) AS house_n,\n         GROUP_CONCAT(DISTINCT house_id) AS houses\n  FROM batch_history_periods\n  WHERE start_date<='2026-08-15' AND end_date>='2026-08-01'\n  GROUP BY batch_id\n), ep AS (\n  SELECT batch_id,\n    MAX(CASE WHEN date='2026-08-01' THEN avg_weight_kg END) AS w1,\n    MAX(CASE WHEN date='2026-08-08' THEN avg_weight_kg END) AS w8,\n    MAX(CASE WHEN date='2026-08-15' THEN avg_weight_kg END) AS w15,\n    MAX(CASE WHEN date='2026-08-01' THEN count END) AS c1,\n    MAX(CASE WHEN date='2026-08-08' THEN count END) AS c8,\n    MAX(CASE WHEN date='2026-08-15' THEN count END) AS c15,\n    MIN(CASE WHEN date BETWEEN '2026-08-01' AND '2026-08-15' THEN count END) AS growth_count_min,\n    MAX(CASE WHEN date BETWEEN '2026-08-01' AND '2026-08-15' THEN count END) AS growth_count_max\n  FROM growth_records GROUP BY batch_id\n), feed AS (\n  SELECT batch_id,\n    COUNT(DISTINCT CASE WHEN date BETWEEN '2026-08-02' AND '2026-08-08' THEN date END) AS fd1,\n    COUNT(DISTINCT CASE WHEN date BETWEEN '2026-08-09' AND '2026-08-15' THEN date END) AS fd2,\n    AVG(CASE WHEN date BETWEEN '2026-08-02' AND '2026-08-08' THEN feed_kg_per_head_day END) AS afi1,\n    AVG(CASE WHEN date BETWEEN '2026-08-09' AND '2026-08-15' THEN feed_kg_per_head_day END) AS afi2,\n    SUM(CASE WHEN date BETWEEN '2026-08-02' AND '2026-08-08' THEN total_feed_kg END) AS tf1,\n    SUM(CASE WHEN date BETWEEN '2026-08-09' AND '2026-08-15' THEN total_feed_kg END) AS tf2,\n    MIN(CASE WHEN date BETWEEN '2026-08-02' AND '2026-08-15' THEN count END) AS feed_count_min,\n    MAX(CASE WHEN date BETWEEN '2026-08-02' AND '2026-08-15' THEN count END) AS feed_count_max,\n    AVG(CASE WHEN date BETWEEN '2026-08-02' AND '2026-08-08' THEN crude_protein_pct END) AS cp1,\n    AVG(CASE WHEN date BETWEEN '2026-08-09' AND '2026-08-15' THEN crude_protein_pct END) AS cp2,\n    AVG(CASE WHEN date BETWEEN '2026-08-02' AND '2026-08-08' THEN total_lysine_pct END) AS lys1,\n    AVG(CASE WHEN date BETWEEN '2026-08-09' AND '2026-08-15' THEN total_lysine_pct END) AS lys2,\n    AVG(CASE WHEN date BETWEEN '2026-08-02' AND '2026-08-08' THEN digestible_energy_mj_kg END) AS de1,\n    AVG(CASE WHEN date BETWEEN '2026-08-09' AND '2026-08-15' THEN digestible_energy_mj_kg END) AS de2\n  FROM feeding_records GROUP BY batch_id\n)\nSELECT b.batch_id,b.name,h.covered_days,h.cohort_n,h.null_cohort_segments,h.non_fattening_segments,h.house_n,h.houses,\n e.w1,e.w8,e.w15,e.c1,e.c8,e.c15,e.growth_count_min,e.growth_count_max,\n f.fd1,f.fd2,ROUND(f.afi1,3) afi1,ROUND(f.afi2,3) afi2,ROUND((f.afi2-f.afi1)*100.0/NULLIF(f.afi1,0),1) afi_change_pct,\n ROUND((e.w8-e.w1)/7.0,3) adg1,ROUND((e.w15-e.w8)/7.0,3) adg2,\n ROUND(((e.w15-e.w8)-(e.w8-e.w1))*100.0/NULLIF(e.w8-e.w1,0),1) adg_change_pct,\n f.feed_count_min,f.feed_count_max,ROUND(f.cp1,2) cp1,ROUND(f.cp2,2) cp2,ROUND(f.lys1,3) lys1,ROUND(f.lys2,3) lys2,ROUND(f.de1,2) de1,ROUND(f.de2,2) de2\nFROM pig_batches b JOIN hist h ON h.batch_id=b.batch_id LEFT JOIN ep e ON e.batch_id=b.batch_id LEFT JOIN feed f ON f.batch_id=b.batch_id\nWHERE h.covered_days=15 AND h.non_fattening_segments=0\nORDER BY b.batch_id;"
+          },
+          "status": "success",
+          "result": {
+            "sql": "WITH hist AS (\n  SELECT batch_id,\n         SUM(julianday(MIN(end_date,'2026-08-15'))-julianday(MAX(start_date,'2026-08-01'))+1) AS covered_days,\n         COUNT(DISTINCT CASE WHEN cohort_id IS NOT NULL THEN cohort_id END) AS cohort_n,\n         SUM(CASE WHEN cohort_id IS NULL THEN 1 ELSE 0 END) AS null_cohort_segments,\n         SUM(CASE WHEN growth_stage<>'fattening' THEN 1 ELSE 0 END) AS non_fattening_segments,\n         COUNT(DISTINCT house_id) AS house_n,\n         GROUP_CONCAT(DISTINCT house_id) AS houses\n  FROM batch_history_periods\n  WHERE start_date<='2026-08-15' AND end_date>='2026-08-01'\n  GROUP BY batch_id\n), ep AS (\n  SELECT batch_id,\n    MAX(CASE WHEN date='2026-08-01' THEN avg_weight_kg END) AS w1,\n    MAX(CASE WHEN date='2026-08-08' THEN avg_weight_kg END) AS w8,\n    MAX(CASE WHEN date='2026-08-15' THEN avg_weight_kg END) AS w15,\n    MAX(CASE WHEN date='2026-08-01' THEN count END) AS c1,\n    MAX(CASE WHEN date='2026-08-08' THEN count END) AS c8,\n    MAX(CASE WHEN date='2026-08-15' THEN count END) AS c15,\n    MIN(CASE WHEN date BETWEEN '2026-08-01' AND '2026-08-15' THEN count END) AS growth_count_min,\n    MAX(CASE WHEN date BETWEEN '2026-08-01' AND '2026-08-15' THEN count END) AS growth_count_max\n  FROM growth_records GROUP BY batch_id\n), feed AS (\n  SELECT batch_id,\n    COUNT(DISTINCT CASE WHEN date BETWEEN '2026-08-02' AND '2026-08-08' THEN date END) AS fd1,\n    COUNT(DISTINCT CASE WHEN date BETWEEN '2026-08-09' AND '2026-08-15' THEN date END) AS fd2,\n    AVG(CASE WHEN date BETWEEN '2026-08-02' AND '2026-08-08' THEN feed_kg_per_head_day END) AS afi1,\n    AVG(CASE WHEN date BETWEEN '2026-08-09' AND '2026-08-15' THEN feed_kg_per_head_day END) AS afi2,\n    SUM(CASE WHEN date BETWEEN '2026-08-02' AND '2026-08-08' THEN total_feed_kg END) AS tf1,\n    SUM(CASE WHEN date BETWEEN '2026-08-09' AND '2026-08-15' THEN total_feed_kg END) AS tf2,\n    MIN(CASE WHEN date BETWEEN '2026-08-02' AND '2026-08-15' THEN count END) AS feed_count_min,\n    MAX(CASE WHEN date BETWEEN '2026-08-02' AND '2026-08-15' THEN count END) AS feed_count_max,\n    AVG(CASE WHEN date BETWEEN '2026-08-02' AND '2026-08-08' THEN crude_protein_pct END) AS cp1,\n    AVG(CASE WHEN date BETWEEN '2026-08-09' AND '2026-08-15' THEN crude_protein_pct END) AS cp2,\n    AVG(CASE WHEN date BETWEEN '2026-08-02' AND '2026-08-08' THEN total_lysine_pct END) AS lys1,\n    AVG(CASE WHEN date BETWEEN '2026-08-09' AND '2026-08-15' THEN total_lysine_pct END) AS lys2,\n    AVG(CASE WHEN date BETWEEN '2026-08-02' AND '2026-08-08' THEN digestible_energy_mj_kg END) AS de1,\n    AVG(CASE WHEN date BETWEEN '2026-08-09' AND '2026-08-15' THEN digestible_energy_mj_kg END) AS de2\n  FROM feeding_records GROUP BY batch_id\n)\nSELECT b.batch_id,b.name,h.covered_days,h.cohort_n,h.null_cohort_segments,h.non_fattening_segments,h.house_n,h.houses,\n e.w1,e.w8,e.w15,e.c1,e.c8,e.c15,e.growth_count_min,e.growth_count_max,\n f.fd1,f.fd2,ROUND(f.afi1,3) afi1,ROUND(f.afi2,3) afi2,ROUND((f.afi2-f.afi1)*100.0/NULLIF(f.afi1,0),1) afi_change_pct,\n ROUND((e.w8-e.w1)/7.0,3) adg1,ROUND((e.w15-e.w8)/7.0,3) adg2,\n ROUND(((e.w15-e.w8)-(e.w8-e.w1))*100.0/NULLIF(e.w8-e.w1,0),1) adg_change_pct,\n f.feed_count_min,f.feed_count_max,ROUND(f.cp1,2) cp1,ROUND(f.cp2,2) cp2,ROUND(f.lys1,3) lys1,ROUND(f.lys2,3) lys2,ROUND(f.de1,2) de1,ROUND(f.de2,2) de2\nFROM pig_batches b JOIN hist h ON h.batch_id=b.batch_id LEFT JOIN ep e ON e.batch_id=b.batch_id LEFT JOIN feed f ON f.batch_id=b.batch_id\nWHERE h.covered_days=15 AND h.non_fattening_segments=0\nORDER BY b.batch_id;",
+            "columns": [
+              "batch_id",
+              "name",
+              "covered_days",
+              "cohort_n",
+              "null_cohort_segments",
+              "non_fattening_segments",
+              "house_n",
+              "houses",
+              "w1",
+              "w8",
+              "w15",
+              "c1",
+              "c8",
+              "c15",
+              "growth_count_min",
+              "growth_count_max",
+              "fd1",
+              "fd2",
+              "afi1",
+              "afi2",
+              "afi_change_pct",
+              "adg1",
+              "adg2",
+              "adg_change_pct",
+              "feed_count_min",
+              "feed_count_max",
+              "cp1",
+              "cp2",
+              "lys1",
+              "lys2",
+              "de1",
+              "de2"
+            ],
+            "rows": [
+              [
+                "PG-001",
+                "夏季育肥一批",
+                15.0,
+                1,
+                0,
+                0,
+                1,
+                "A01",
+                60.0,
+                65.74,
+                70.15,
+                120,
+                120,
+                120,
+                120,
+                120,
+                7,
+                7,
+                2.4,
+                2.1,
+                -12.5,
+                0.82,
+                0.63,
+                -23.2,
+                120,
+                120,
+                13.0,
+                13.0,
+                0.7,
+                0.7,
+                null,
+                null
+              ],
+              [
+                "PG-003",
+                "育肥03批",
+                15.0,
+                1,
+                0,
+                0,
+                1,
+                "A04",
+                92.62,
+                98.36,
+                104.31,
+                100,
+                100,
+                100,
+                100,
+                100,
+                7,
+                7,
+                2.753,
+                2.777,
+                0.9,
+                0.82,
+                0.85,
+                3.7,
+                100,
+                100,
+                15.0,
+                15.0,
+                0.78,
+                0.78,
+                13.2,
+                13.2
+              ],
+              [
+                "PG-004",
+                "育肥04批",
+                15.0,
+                1,
+                0,
+                0,
+                1,
+                "A03",
+                82.6,
+                88.55,
+                92.33,
+                90,
+                90,
+                90,
+                90,
+                90,
+                7,
+                7,
+                2.603,
+                2.047,
+                -21.4,
+                0.85,
+                0.54,
+                -36.5,
+                90,
+                90,
+                15.0,
+                15.0,
+                0.78,
+                0.78,
+                13.2,
+                13.2
+              ],
+              [
+                "PG-005",
+                "育肥05批",
+                15.0,
+                1,
+                0,
+                0,
+                1,
+                "A04",
+                83.28,
+                89.09,
+                93.29,
+                95,
+                95,
+                95,
+                95,
+                95,
+                7,
+                7,
+                2.653,
+                2.647,
+                -0.2,
+                0.83,
+                0.6,
+                -27.7,
+                95,
+                95,
+                15.0,
+                12.0,
+                0.7,
+                0.7,
+                12.8,
+                12.8
+              ],
+              [
+                "PG-006",
+                "育肥06批",
+                15.0,
+                1,
+                0,
+                0,
+                1,
+                "A03",
+                74.8,
+                80.4,
+                84.46,
+                90,
+                90,
+                90,
+                90,
+                90,
+                7,
+                7,
+                2.503,
+                2.797,
+                11.8,
+                0.8,
+                0.58,
+                -27.5,
+                90,
+                90,
+                15.0,
+                15.0,
+                0.76,
+                0.76,
+                13.1,
+                13.1
+              ],
+              [
+                "PG-007",
+                "育肥07批",
+                15.0,
+                1,
+                0,
+                0,
+                1,
+                "A03",
+                75.8,
+                81.4,
+                87.07,
+                90,
+                90,
+                90,
+                90,
+                90,
+                7,
+                7,
+                2.553,
+                2.557,
+                0.2,
+                0.8,
+                0.81,
+                1.2,
+                90,
+                90,
+                15.0,
+                15.0,
+                0.78,
+                0.78,
+                13.2,
+                13.2
+              ],
+              [
+                "PG-008",
+                "育肥08批",
+                15.0,
+                2,
+                0,
+                0,
+                1,
+                "A04",
+                70.64,
+                76.17,
+                82.17,
+                95,
+                95,
+                90,
+                90,
+                95,
+                7,
+                7,
+                2.403,
+                2.397,
+                -0.2,
+                0.79,
+                0.857,
+                8.5,
+                90,
+                95,
+                14.5,
+                14.5,
+                0.75,
+                0.75,
+                13.0,
+                13.0
+              ]
+            ],
+            "row_count": 7,
+            "truncated": false,
+            "truncation_reason": null,
+            "elapsed_ms": 3.39
+          }
+        },
+        {
+          "tool_call_id": "call_66cb9c6fb7dd44eb92f4c97b62e12b44",
+          "round": 3,
+          "name": "load_skill",
+          "arguments": {
+            "name": "production"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_7c37138fec8f46f281f65106c2531968",
+          "round": 3,
+          "name": "load_skill",
+          "arguments": {
+            "name": "nutrition"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_6659176ba1aa4ad7b1c42b4a69b57208",
+          "round": 3,
+          "name": "load_skill",
+          "arguments": {
+            "name": "environment"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_df2d9d8622a0496385bc6031744044a1",
+          "round": 4,
+          "name": "compare_growth_periods",
+          "arguments": {
+            "batch_id": "PG-001",
+            "start": "2026-08-01",
+            "split": "2026-08-08",
+            "end": "2026-08-15"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_9f9df8a327b34796a4bf9e6d06fef876",
+          "round": 4,
+          "name": "compare_growth_periods",
+          "arguments": {
+            "batch_id": "PG-004",
+            "start": "2026-08-01",
+            "split": "2026-08-08",
+            "end": "2026-08-15"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_386222438cdf4efdb61db35738f4c406",
+          "round": 4,
+          "name": "compare_growth_periods",
+          "arguments": {
+            "batch_id": "PG-005",
+            "start": "2026-08-01",
+            "split": "2026-08-08",
+            "end": "2026-08-15"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_5f7f01b53d7245deae268695e88c91e6",
+          "round": 4,
+          "name": "analyze_nutrition",
+          "arguments": {
+            "batch_id": "PG-001",
+            "start": "2026-08-02",
+            "end": "2026-08-08"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_db99eb9d71914432a46994d068408444",
+          "round": 4,
+          "name": "analyze_nutrition",
+          "arguments": {
+            "batch_id": "PG-001",
+            "start": "2026-08-09",
+            "end": "2026-08-15"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_ca4ccb4ea43040e1a2dc89fa7e68f2f2",
+          "round": 4,
+          "name": "analyze_nutrition",
+          "arguments": {
+            "batch_id": "PG-004",
+            "start": "2026-08-02",
+            "end": "2026-08-08"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_2f01a8dfafd84daaaaad5827acc35ee2",
+          "round": 4,
+          "name": "analyze_nutrition",
+          "arguments": {
+            "batch_id": "PG-004",
+            "start": "2026-08-09",
+            "end": "2026-08-15"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_17a65b9f6298466fab95a3fb90928394",
+          "round": 4,
+          "name": "analyze_nutrition",
+          "arguments": {
+            "batch_id": "PG-005",
+            "start": "2026-08-02",
+            "end": "2026-08-08"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_c326d0d2f26248c2a7cb9951ba131b99",
+          "round": 4,
+          "name": "analyze_nutrition",
+          "arguments": {
+            "batch_id": "PG-005",
+            "start": "2026-08-09",
+            "end": "2026-08-15"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_43229f2056364dfc9de00b9b1015d2e3",
+          "round": 4,
+          "name": "analyze_environment",
+          "arguments": {
+            "batch_id": "PG-001",
+            "start": "2026-08-02",
+            "end": "2026-08-15",
+            "stage": "fattening"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_80d09819dd364b06b58b69a825f77a47",
+          "round": 4,
+          "name": "analyze_environment",
+          "arguments": {
+            "batch_id": "PG-004",
+            "start": "2026-08-02",
+            "end": "2026-08-15",
+            "stage": "fattening"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_664f37b23ad04bbabe144e8c56f61434",
+          "round": 4,
+          "name": "analyze_environment",
+          "arguments": {
+            "batch_id": "PG-005",
+            "start": "2026-08-02",
+            "end": "2026-08-15",
+            "stage": "fattening"
+          },
+          "status": "success"
+        },
+        {
+          "tool_call_id": "call_7f82a3fa1c17436389bd2e4b4fe08cf4",
+          "round": 4,
+          "name": "search_knowledge",
+          "arguments": {
+            "domains": [
+              "nutrition",
+              "environment",
+              "production"
+            ],
+            "query": "育肥猪日增重和采食下降的系统排查：热环境、饮水、通风、健康、饲料营养与料槽管理",
+            "top_k": 5
+          },
+          "status": "success"
+        }
+      ]
+    }
+  ]
+}

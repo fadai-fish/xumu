@@ -1,0 +1,296 @@
+# 只维护业务含义；SQL类型、主外键和唯一约束由get_database_schema读取真实SQLite。
+tables:
+  pig_houses:
+    purpose: 猪舍当前档案与存栏快照
+    grain: 每个猪舍一条；current_count已包含批次猪及在群种猪，不能重复相加
+    aliases: [猪舍, 栏舍]
+    fields:
+      house_id: {meaning: 猪舍编号, unit: 无, aliases: [猪舍ID, 舍号]}
+      name: {meaning: 猪舍名称, unit: 无, aliases: [舍名]}
+      house_type: {meaning: 猪舍用途，不等于具体动物的生理阶段, unit: 无, aliases: [猪舍类型], enums: {nursery: 保育, growing: 生长, fattening: 育肥, breeding: 种猪}}
+      capacity: {meaning: 猪舍设计容量, unit: 头, aliases: [容量, 栏位容量]}
+      current_count: {meaning: 当前存栏总数的独立档案快照，历史存栏不可据此推断, unit: 头, aliases: [当前存栏, 猪舍头数]}
+      area_m2: {meaning: 猪舍面积，允许缺失, unit: 平方米, aliases: [面积]}
+      ventilation: {meaning: 通风方式文字说明, unit: 无, aliases: [通风方式]}
+  pig_batches:
+    purpose: 猪群当前档案；历史体重、阶段、归属须用对应历史记录
+    grain: 每个猪群一条，以as_of_date标识快照日期
+    aliases: [猪群, 批次]
+    fields:
+      batch_id: {meaning: 猪群批次编号, unit: 无, aliases: [猪群ID, 批次号]}
+      name: {meaning: 猪群名称, unit: 无, aliases: [批次名称]}
+      breed: {meaning: 品种或杂交组合文字, unit: 无, aliases: [品种]}
+      growth_stage: {meaning: 当前生长阶段，不代表历史阶段, unit: 无, aliases: [阶段], enums: {nursery: 保育, growing: 生长, fattening: 育肥, breeding: 种猪, gestating: 妊娠, lactating: 哺乳}}
+      count: {meaning: 当前快照存栏头数，不是固定成员的证明, unit: 头, aliases: [头数, 猪群存栏]}
+      age_days: {meaning: 档案日期对应的日龄, unit: 天, aliases: [日龄]}
+      avg_weight_kg: {meaning: 档案日期对应的平均体重, unit: kg/头, aliases: [当前体重, 均重]}
+      house_id: {meaning: 当前所属猪舍，不能直接关联历史环境, unit: 无, aliases: [当前猪舍]}
+      entry_date: {meaning: 入群日期，不足以证明之后没有换群或转舍, unit: YYYY-MM-DD, aliases: [入群日]}
+      as_of_date: {meaning: 当前档案快照业务日期, unit: YYYY-MM-DD, aliases: [档案日期, 截止日期]}
+  breeding_pigs:
+    purpose: 种猪个体当前档案
+    grain: 每头种猪一条，没有个体饲喂、体重或历史猪舍明细
+    aliases: [种猪, 母猪档案]
+    fields:
+      pig_id: {meaning: 种猪个体编号, unit: 无, aliases: [耳号, 母猪编号]}
+      breed: {meaning: 种猪品种文字，跨品种比较须同时说明胎次和样本数, unit: 无, aliases: [品种]}
+      sex: {meaning: 性别, unit: 无, aliases: [性别], enums: {female: 母, male: 公}}
+      birth_date: {meaning: 出生日期, unit: YYYY-MM-DD, aliases: [出生日期]}
+      parity: {meaning: 当前档案胎次，不替代繁殖记录的逐胎胎次, unit: 胎, aliases: [当前胎次]}
+      house_id: {meaning: 当前猪舍，不代表繁殖时的历史归属, unit: 无, aliases: [当前猪舍]}
+      status: {meaning: 个体在群状态文字, unit: 无, aliases: [状态], enums: {在群: 当前在群, active: 当前在群}}
+  feeding_records:
+    purpose: 猪群自然日耗料及日粮组成
+    grain: 每猪群每日一条；total_feed_kg为该日整群耗料，不是单头耗料
+    aliases: [饲喂, 日粮, 耗料记录]
+    fields:
+      record_id: {meaning: 饲喂记录编号, unit: 无, aliases: [记录号]}
+      batch_id: {meaning: 对应猪群, unit: 无, aliases: [猪群编号]}
+      date: {meaning: 自然日饲喂日期，含当日全天, unit: YYYY-MM-DD, aliases: [饲喂日期]}
+      count: {meaning: 当日参与饲喂头数，求头日数时逐日累加, unit: 头, aliases: [饲喂头数]}
+      feed_kg_per_head_day: {meaning: 当日每头采食量, unit: kg/头/天, aliases: [日采食量, 单头日耗料]}
+      total_feed_kg: {meaning: 当日整群实际总耗料, unit: kg, aliases: [总饲料消耗, 整群日耗料]}
+      crude_protein_pct: {meaning: 日粮粗蛋白质量百分数，13表示13%，允许缺失, unit: '%', aliases: [粗蛋白, CP含量]}
+      total_lysine_pct: {meaning: 日粮总赖氨酸百分数，不是SID赖氨酸，允许缺失, unit: '%', aliases: [总赖氨酸含量]}
+      digestible_energy_mj_kg: {meaning: 每公斤饲料消化能浓度，允许缺失, unit: MJ/kg, aliases: [消化能浓度, DE]}
+  growth_records:
+    purpose: 猪群日末平均体重和称重头数
+    grain: 每猪群每称重日期一条，不是自然日增重明细
+    aliases: [生长, 称重记录]
+    fields:
+      record_id: {meaning: 生长记录编号, unit: 无, aliases: [记录号]}
+      batch_id: {meaning: 对应猪群, unit: 无, aliases: [猪群编号]}
+      date: {meaning: 日末称重日期，明确起止日期取值而不是最大最小体重, unit: YYYY-MM-DD, aliases: [称重日期]}
+      avg_weight_kg: {meaning: 本次日末称重平均体重, unit: kg/头, aliases: [称重均重, 历史体重]}
+      count: {meaning: 本次记录的群体头数，单凭数值相同不证明群体不变, unit: 头, aliases: [称重头数]}
+  environment_records:
+    purpose: 猪舍时点环境采样
+    grain: 每猪舍每采样时点一条，非全天连续监测
+    aliases: [环控, 环境采样]
+    fields:
+      record_id: {meaning: 环境记录编号, unit: 无, aliases: [记录号]}
+      house_id: {meaning: 实际采样猪舍, unit: 无, aliases: [猪舍编号]}
+      observed_at: {meaning: 上海时区采样时间，日期范围需包含结束日全天, unit: YYYY-MM-DD HH:MM:SS, aliases: [采样时间]}
+      temperature_c: {meaning: 本次采样温度, unit: '℃', aliases: [温度, 舍温]}
+      humidity_pct: {meaning: 相对湿度，可缺失, unit: '%', aliases: [湿度]}
+      ammonia_ppm: {meaning: 氨气浓度，可缺失, unit: ppm, aliases: [氨气, NH3]}
+      co2_ppm: {meaning: 二氧化碳浓度，可缺失, unit: ppm, aliases: [二氧化碳, CO2]}
+  reproduction_records:
+    purpose: 种母猪逐胎繁殖表型
+    grain: 每母猪每胎次一条；品种聚合默认按有效窝次加权，不能与母猪等权混称
+    aliases: [繁殖, 产仔记录]
+    fields:
+      record_id: {meaning: 繁殖记录编号, unit: 无, aliases: [记录号]}
+      pig_id: {meaning: 对应种母猪编号, unit: 无, aliases: [母猪编号]}
+      parity: {meaning: 本次繁殖胎次, unit: 胎, aliases: [胎次]}
+      farrow_date: {meaning: 分娩日期, unit: YYYY-MM-DD, aliases: [产仔日期]}
+      wean_date: {meaning: 断奶日期，可缺失, unit: YYYY-MM-DD, aliases: [断奶日期]}
+      total_born: {meaning: 本窝总产仔数, unit: 头/窝, aliases: [总产仔数, 窝产仔数]}
+      born_alive: {meaning: 本窝出生时活仔数, unit: 头/窝, aliases: [产活仔数, 窝产活仔]}
+      weaned: {meaning: 本窝断奶数，可缺失，不可用0填补, unit: 头/窝, aliases: [断奶仔猪数]}
+      foster_net: {meaning: 寄养净增减数，正数净转入、负数净转出；断奶数可能受寄养影响, unit: 头, aliases: [寄养净数]}
+  batch_history_periods:
+    purpose: 经维护确认的猪群历史猪舍、阶段和成员连续性
+    grain: 每猪群每个管理闭区间一条，同一猪群日期不得重叠
+    aliases: [历史管理, 猪群历史归属, 群体连续性]
+    fields:
+      record_id: {meaning: 历史管理记录编号, unit: 无, aliases: [历史记录号]}
+      batch_id: {meaning: 对应猪群, unit: 无, aliases: [猪群编号]}
+      house_id: {meaning: 此区间内实际所属猪舍, unit: 无, aliases: [历史猪舍]}
+      growth_stage: {meaning: 此区间内生长或生理阶段, unit: 无, aliases: [历史阶段], enums: {nursery: 保育, growing: 生长, fattening: 育肥, breeding: 种猪, gestating: 妊娠, lactating: 哺乳}}
+      start_date: {meaning: 闭区间开始日，包含当天, unit: YYYY-MM-DD, aliases: [开始日期]}
+      end_date: {meaning: 闭区间结束日，包含当天, unit: YYYY-MM-DD, aliases: [结束日期]}
+      cohort_id: {meaning: 已确认的固定成员标识；空表示未知，不同非空标识是换群证据，不能以头数替代, unit: 无, aliases: [群体标识, 成员连续性标识]}
+metrics:
+  - name: 当前存栏量
+    aliases: [全场存栏, 猪舍存栏, 存栏头数]
+    unit: 头
+    sources: [pig_houses.current_count, pig_batches.count, pig_batches.house_id, breeding_pigs.house_id, breeding_pigs.status]
+    calculation: 猪舍快照用current_count，全场用SUM(current_count)；核对时将当前批次count与当前在群种猪个体数分别按舍聚合后相加，不再加一次current_count
+    applicability: 当前快照；若统计历史存栏则现有快照不能代替历史
+    completeness: 明确包含批次和种猪的口径；快照不一致应报告，不静默修正
+  - name: 整体加权平均体重
+    aliases: [全场均重, 加权体重]
+    unit: kg/头
+    sources: [pig_batches.avg_weight_kg, pig_batches.count, pig_batches.as_of_date]
+    calculation: 同一档案日期的SUM(avg_weight_kg*count)/NULLIF(SUM(count),0)，不得简单AVG猪群均重
+    applicability: 有体重和头数的猪群，不包括没有体重的种猪；可按明确阶段筛选
+    completeness: 快照日期一致；头数为正；报告实际覆盖对象数与头数
+  - name: 平均日增重
+    aliases: [ADG, 日增重]
+    unit: kg/头/天
+    sources: [growth_records.avg_weight_kg, growth_records.date, growth_records.count, feeding_records.count, batch_history_periods.cohort_id]
+    calculation: 明确结束日末均重减开始日末均重，除以julianday(end)-julianday(start)；不是MAX体重减MIN体重
+    applicability: 相同明确起止日期；有效固定群体排名必须先通过历史完整覆盖、同非空cohort_id及期间所有生长/饲喂记录头数一致校验（不能只检查三个端点的头数）
+    completeness: 两端称重均存在且间隔大于0；非连续群体的均重差仅可描述，不纳入有效生产排名；ADG本身不要求每个中间日都有称重或耗料
+  - name: 群体总增重
+    aliases: [整群增重, 总增重]
+    unit: kg
+    sources: [growth_records.avg_weight_kg, growth_records.count, feeding_records.count, batch_history_periods.cohort_id]
+    calculation: 首末日末均重差乘以已确认固定群体头数
+    applicability: 完整历史覆盖、相同非空群体标识、期间所有已记录头数一致
+    completeness: 起止称重存在；换群、未知群体或头数变化时返回缺失，不能按当前头数推算
+  - name: 料肉比
+    aliases: [FCR, 饲料转化比]
+    unit: kg饲料/kg增重
+    sources: [feeding_records.total_feed_kg, feeding_records.date, growth_records.avg_weight_kg, batch_history_periods.cohort_id]
+    calculation: SUM(起始称重日次日至结束日total_feed_kg)/群体总增重
+    applicability: 固定群体总增重可确定且大于0；起止称重间隔大于0
+    completeness: 耗料日期完整，COUNT(DISTINCT date)等于称重间隔天数；缺耗料不计算FCR，但可保留有效ADG与已记录耗料
+  - name: 日增重变化率
+    aliases: [ADG变化, 增重下降率]
+    unit: '%'
+    sources: [growth_records.avg_weight_kg, growth_records.date, batch_history_periods.cohort_id]
+    calculation: (当前周期ADG-前周期ADG)/前周期ADG*100，先算各期ADG；负值表示下降
+    applicability: 使用同一个共享日末称重端点的相邻周期，明确各期天数和阶段；整个比较范围群体连续
+    completeness: 两期有效ADG、前期分母非0；说明采食/环境同期变化仅为相关性
+  - name: 周期总耗料量
+    aliases: [饲料消耗量, 周期耗料]
+    unit: kg
+    sources: [feeding_records.total_feed_kg, feeding_records.date, feeding_records.batch_id]
+    calculation: 所选范围SUM(total_feed_kg)；营养日期[start,end]包含两端，生产日期(start,end]不含起始称重日
+    applicability: 按对象与明确自然日粒度先聚合
+    completeness: 完整周期总量须逐对象核对日期覆盖；缺日仅称已记录耗料，不补0
+  - name: 单猪群日均采食量
+    aliases: [平均日采食量, 单群采食]
+    unit: kg/头/天
+    sources: [feeding_records.feed_kg_per_head_day, feeding_records.date, feeding_records.batch_id]
+    calculation: 同猪群有效日期的AVG(feed_kg_per_head_day)，与analyze_nutrition/analyze_growth一致
+    applicability: 明确周期；只代表有效记录日
+    completeness: 返回有效天数及缺失日期，不把无记录猪群当0；比较两期需说明完整性
+  - name: 多猪群等权平均采食量
+    aliases: [猪群等权采食, 各群平均采食]
+    unit: kg/头/天
+    sources: [feeding_records.feed_kg_per_head_day, feeding_records.batch_id, feeding_records.date]
+    calculation: 先分别计算各猪群周期日均采食量，再对这些群均值AVG；每猪群权重相同
+    applicability: 明确阶段及周期，历史阶段使用管理记录，不与头日加权全场采食混称
+    completeness: 展示有效猪群数、各群有效天数及无记录对象；不能直接AVG不等长的多群日记录冒充群等权
+  - name: 全场头日加权采食量
+    aliases: [按头日数加权采食, 全场日均采食]
+    unit: kg/头/天
+    sources: [feeding_records.total_feed_kg, feeding_records.count, feeding_records.date, feeding_records.batch_id]
+    calculation: 已记录日期SUM(total_feed_kg)/NULLIF(SUM(count),0)，SUM(count)为头日数；先核对耗料与日采食量乘头数一致
+    applicability: 所选猪群及自然日范围；不能与群等权平均混称
+    completeness: 核对每群日期覆盖，缺记录则标为已记录头日加权值，不能声称完整全场
+  - name: 粗蛋白摄入量
+    aliases: [CP摄入, 每日粗蛋白摄入]
+    unit: g/头/天
+    sources: [feeding_records.feed_kg_per_head_day, feeding_records.crude_protein_pct]
+    calculation: 每日feed_kg_per_head_day*crude_protein_pct*10，再对有效日取均值
+    applicability: 百分数字段13代表13%；不能用平均采食乘平均浓度
+    completeness: 任一因子缺失则当日摄入缺失；展示有效天数，标准由专业工具按期末有效体重和历史阶段匹配
+  - name: 总赖氨酸摄入量
+    aliases: [每日总赖氨酸摄入]
+    unit: g/头/天
+    sources: [feeding_records.feed_kg_per_head_day, feeding_records.total_lysine_pct]
+    calculation: 每日feed_kg_per_head_day*total_lysine_pct*10，再对有效日取均值
+    applicability: 总赖氨酸口径，不能直接比较SID赖氨酸
+    completeness: 缺因子不按0，统计有效天数
+  - name: 消化能摄入量
+    aliases: [DE摄入, 每日消化能]
+    unit: MJ/头/天
+    sources: [feeding_records.feed_kg_per_head_day, feeding_records.digestible_energy_mj_kg]
+    calculation: 每日feed_kg_per_head_day*digestible_energy_mj_kg，再对有效日取均值
+    applicability: 只有实际消化能数据才计算，不以参考值填充
+    completeness: 缺浓度则不可计算该日摄入，其他可算指标仍保留
+  - name: 采食量变化率
+    aliases: [采食下降率, 采食变化]
+    unit: '%'
+    sources: [feeding_records.feed_kg_per_head_day, feeding_records.date]
+    calculation: (当前周期单群日均采食-前周期单群日均采食)/前周期单群日均采食*100
+    applicability: 与生产比较时，两期耗料分别为(start,split]和(split,end]
+    completeness: 前期分母非0；显示两期有效天数，不将缺日当0
+  - name: 平均温度
+    aliases: [平均舍温]
+    unit: '℃'
+    sources: [environment_records.temperature_c, environment_records.observed_at, environment_records.house_id]
+    calculation: 每舍范围内AVG(temperature_c)，样本等权
+    applicability: 日期包含结束日全天；阶段/场景不明确不能直接套用专业参考范围
+    completeness: 展示COUNT(temperature_c)，不能替代全天时间加权温度
+  - name: 最高采样温度
+    aliases: [采样最高温度, 记录最高温度]
+    unit: '℃'
+    sources: [environment_records.temperature_c]
+    calculation: MAX(temperature_c)
+    applicability: 仅记录的最高采样值，不代表全天最高温度
+    completeness: 至少一条有效采样，报告样本数
+  - name: 平均湿度
+    aliases: [平均相对湿度]
+    unit: '%'
+    sources: [environment_records.humidity_pct]
+    calculation: AVG(humidity_pct)，只按非空样本均值
+    applicability: 按猪舍和周期统计，无标准时只给统计
+    completeness: 展示COUNT(humidity_pct)，不以COUNT(*)冒充有效数
+  - name: 平均氨气浓度
+    aliases: [平均NH3, 氨气均值]
+    unit: ppm
+    sources: [environment_records.ammonia_ppm]
+    calculation: AVG(ammonia_ppm)，只按非空样本均值
+    applicability: 无适用标准时不自行规定风险阈值
+    completeness: 展示COUNT(ammonia_ppm)，空不当0
+  - name: 平均二氧化碳浓度
+    aliases: [平均CO2, 二氧化碳均值]
+    unit: ppm
+    sources: [environment_records.co2_ppm]
+    calculation: AVG(co2_ppm)，只按非空样本均值
+    applicability: 无适用标准时不自行规定风险阈值
+    completeness: 展示COUNT(co2_ppm)，空不当0
+  - name: 超过指定阈值的采样比例
+    aliases: [超阈值样本比例, 异常采样率]
+    unit: '%'
+    sources: [environment_records.temperature_c, environment_records.humidity_pct, environment_records.ammonia_ppm, environment_records.co2_ppm]
+    calculation: 指定指标大于明确阈值的有效样本数/该指标非空样本数*100
+    applicability: 阈值必须由用户给定或实际匹配标准提供，注明来源；本文件不提供专业阈值
+    completeness: 分母大于0；采样比例不能解释为异常持续时间比例
+  - name: 平均窝产仔数
+    aliases: [平均总产仔, 窝产仔均值]
+    unit: 头/窝
+    sources: [reproduction_records.total_born, reproduction_records.parity]
+    calculation: 相同胎次范围AVG(total_born)
+    applicability: 母猪或品种表型统计，品种均值按窝次等权，另列母猪数
+    completeness: 各对象有效窝数、胎次范围与缺失胎次明确
+  - name: 平均窝产活仔数
+    aliases: [平均产活仔, 活仔均值]
+    unit: 头/窝
+    sources: [reproduction_records.born_alive, reproduction_records.parity, breeding_pigs.breed]
+    calculation: 相同胎次范围AVG(born_alive)，按母猪或品种分组
+    applicability: 不等于遗传育种值，不据此自动淘汰或留种
+    completeness: 展示各组母猪数、有效窝数与胎次分布，避免不同胎次偏倚
+  - name: 平均窝断奶仔猪数
+    aliases: [平均断奶数]
+    unit: 头/窝
+    sources: [reproduction_records.weaned, reproduction_records.foster_net]
+    calculation: AVG(weaned)，排除缺失值
+    applicability: 断奶数受寄养净转入转出影响，不能直接以其除以产活仔数当作存活率
+    completeness: 展示COUNT(weaned)与总窝数，缺失不按0
+  - name: 产仔存活率
+    aliases: [产活仔率, 出生活仔率]
+    unit: '%'
+    sources: [reproduction_records.born_alive, reproduction_records.total_born]
+    calculation: SUM(born_alive)/NULLIF(SUM(total_born),0)*100，与compare_reproduction一致，不平均各窝比例
+    applicability: 此处仅指出生时活仔占总产仔比例，不是断奶成活率
+    completeness: 分母非0，使用相同记录范围
+  - name: 不同胎次繁殖表现
+    aliases: [胎次对比, 分胎次表现]
+    unit: 头/窝
+    sources: [reproduction_records.parity, reproduction_records.total_born, reproduction_records.born_alive, reproduction_records.weaned, breeding_pigs.breed]
+    calculation: 按parity及所需品种分组，分别计算总产仔、活仔、断奶均值及各指标有效数
+    applicability: 个体比较用同一胎次范围，品种间说明胎次构成
+    completeness: 不能以档案当前parity替代逐胎记录；少样本或缺胎明确限制
+rules:
+  - 业务截止日期由工具返回；本演示为2026-08-15，最近一周为包含当日的8月9日至15日；生产需8月8日日末起点。
+  - 当前猪舍和当前阶段不表示历史。历史查询使用batch_history_periods日期闭区间逐日覆盖；缺覆盖则未知，跨猪舍应分段，不任意选一段。
+  - 历史覆盖可用每段与查询范围的交集天数之和等于查询天数判断（同猪群区间由数据库保证不重叠）；仅MIN开始与MAX结束不能排除中间空洞。
+  - 固定群体须完整覆盖、所有相关历史段cohort_id非空且相同，并核对期间生长与饲喂头数一致。相同头数不是连续性的证明。
+  - 跨不同cohort_id、cohort_id为空或历史有空洞时，不默认固定群体；有效生产排名及两期比较排除这些对象并说明原因。
+  - 生产日末端点用明确日期取均重，禁止MAX体重减MIN体重。起始日末至结束日末的耗料为起始次日至结束日。
+  - FCR必须固定群体、端点完整、耗料天数完整及总增重为正；ADG可在缺中间耗料时保留，但需说明FCR不能计算。
+  - 标准匹配仍调用query_reference_standards或专业工具；营养采用期末有效体重及完整历史阶段，单日档案日期相同才可回退阶段。环控日内体重不能取未来日末值或跨群体沿用前日体重。
+  - 营养摄入逐日计算再汇总，不能平均采食乘平均浓度；总赖氨酸不能直接匹配SID赖氨酸。
+  - NULL与无记录都不是0；AVG按有效值，返回样本数及缺失信息。除法用1.0或100.0避免SQLite整数除法，使用NULLIF保护无效分母。
+  - 环境统计先按舍和时间聚合；采样最高值不是全天最高，超阈比例不是持续时间比例。没有专业阈值不宣称超标。
+  - 多个一对多事实表先在猪群/日期/周期或猪舍/周期的正确粒度分别聚合再JOIN，不能将生长和饲喂按batch_id直接多对多连接后SUM。
+  - 历史环境关联按采样日期与batch_history_periods关联，同时核对覆盖；同舍多群会共享环境样本，全场环境汇总不能重复累计这些样本。
+  - 排名明确阶段、周期、有效记录及排除对象；ORDER BY后再LIMIT，截断结果不是完整全场数据。
+  - 动物快照不能与当期记录混用；当前全场均重须按头数加权，饲喂全场均值须区分群等权和头日加权。
+  - SQL执行成功只说明查询合法，不证明业务口径正确；跨领域变化只能提示相关性，专业建议结合实际工具和RAG来源。
