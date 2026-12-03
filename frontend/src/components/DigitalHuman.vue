@@ -10,6 +10,8 @@ const props = defineProps({
     validator: (value) => ["idle", "thinking", "waiting", "finished", "error", "listening", "recognizing", "synthesizing", "speaking"].includes(value),
   },
   compact: Boolean,
+  avatar: Boolean,
+  still: Boolean,
   statusText: { type: String, default: "" },
   mouthOpen: { type: Number, default: 0 },
 });
@@ -29,9 +31,9 @@ const opening = computed(() => Number.isFinite(props.mouthOpen)
 </script>
 
 <template>
-  <section class="digital-human" :class="[state, { compact }]" :data-state="state" aria-label="禾安 · 养殖决策助手">
+  <section class="digital-human" :class="[state, { compact, avatar, still }]" :data-state="state" aria-label="禾安 · 养殖决策助手">
     <div class="human-stage">
-      <svg class="human-art" :viewBox="compact ? '96 28 168 220' : '0 0 360 440'" role="img" aria-label="身穿绿色工作马甲、手持记录夹的半身养殖顾问">
+      <svg class="human-art" :viewBox="avatar ? '108 26 145 180' : compact ? '96 28 168 220' : '0 0 360 440'" role="img" aria-label="身穿绿色工作马甲、手持记录夹的半身养殖顾问">
         <ellipse class="human-shadow" cx="180" cy="423" rx="127" ry="10" fill="#bed5c6" opacity=".5" />
         <g class="human-body">
           <!-- Shirt, waistcoat and arms; head is separately controllable. -->
@@ -88,7 +90,7 @@ const opening = computed(() => Number.isFinite(props.mouthOpen)
         </g>
       </svg>
     </div>
-    <div class="human-caption">
+    <div v-if="!avatar" class="human-caption">
       <span v-if="!compact" class="human-role">数字人 · 养殖决策助手</span>
       <h2>禾安<span v-if="compact"> · 养殖决策助手</span></h2>
       <p class="human-status" role="status" aria-live="polite" aria-atomic="true"><i aria-hidden="true"></i>{{ statusText || labels[state] }}</p>
@@ -123,6 +125,11 @@ const opening = computed(() => Number.isFinite(props.mouthOpen)
 .compact .human-caption h2 { font-size: 14px; letter-spacing: 0; margin: 0 0 6px; }
 .compact .human-caption h2 span { font-size: 11px; font-weight: 400; color: #708779; }
 .compact .human-status { font-size: 11px; padding: 3px 9px; }
+.avatar { width: 44px; flex-shrink: 0; }
+.avatar .human-stage { width: 44px; border-radius: 12px; overflow: hidden; background: #e3eee4; }
+.avatar .human-stage::before { display: none; }
+.still .human-body, .still .human-eyes { animation: none; }
+.still .human-head { transform: none; transition: none; }
 @keyframes human-breathe { 0%, 100% { transform: translateY(0) scaleY(1); } 50% { transform: translateY(-1px) scaleY(1.006); } }
 @keyframes human-blink { 0%, 42%, 46%, 100% { transform: scaleY(1); } 44% { transform: scaleY(.06); } }
 @media (prefers-reduced-motion: reduce) {

@@ -1,61 +1,162 @@
 <script setup>
-import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
-import { api, streamDecision } from "../api";
-import DecisionReport from "../components/DecisionReport.vue";
-import DecisionCharts from "../components/DecisionCharts.vue";
-import ExecutionPanel from "../components/ExecutionPanel.vue";
-import DigitalHuman from "../components/DigitalHuman.vue";
-import VoiceInput from "../components/VoiceInput.vue";
-import { taskSpeech } from "../components/speechText";
-import { useSpeechPlayback } from "../composables/useSpeechPlayback";
-const props = defineProps({ selectedTask: Object, active: { type: Boolean, default: true } });
-const emit = defineEmits(["busy", "task-updated"]);
-const question = ref(""),
-  objects = ref([]),
-  groups = ref([]),
-  objectError = ref(""),
-  loading = ref(false),
-  attachments = ref([]),
-  scenario = ref(null);
-const task = ref(null),
-  busy = ref(false),
-  fetching = ref(false),
-  error = ref(""),
-  disconnected = ref(false),
-  reply = ref("");
-const voicePhase = ref("idle");
-// A tab-scoped preference; remounting for a new decision must not reset it.
-function savedAutoSpeech() {
-  try { return sessionStorage.getItem("xumu.autoSpeech") === "true"; }
-  catch { return false; }
-}
+import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue';
+import { api, streamDecision } from '../api';
+import DigitalHuman from '../components/DigitalHuman.vue';
+import VoiceInput from '../components/VoiceInput.vue';
+import ChatTurn from '../components/ChatTurn.vue';
+import { taskTurns, readAttachments } from '../components/chatMessages';
+import { taskSpeech } from '../components/speechText';
+import { useSpeechPlayback } from '../composables/useSpeechPlayback';
+const props = defineProps({ selectedSession: Object, active: { type: Boolean, default: true } });
+const emit = defineEmits(['busy', 'session-updated']);
+const session = ref(null), tasks = ref([]), question = ref(''), objects = ref([]), groups = ref([]), attachments = ref([]), scenario = ref(null);
+const busy = ref(false), fetching = ref(false), error = ref(''), uncertain = ref(false), objectError = ref(''), loading = ref(false);
+const voicePhase = ref('idle'), voiceKey = ref(''), playingKey = ref(''), activeTaskId = ref(null), partial = ref(null), messages = ref(null);
+const voiceBusy = computed(() => ['preparing','listening','stopping','recognizing'].includes(voicePhase.value));
+const blockedTask = computed(() => tasks.value.find(t => ['running','waiting_input'].includes(t.status)));
+const inputDisabled = computed(() => busy.value || fetching.value || voiceBusy.value || !!blockedTask.value || uncertain.value);
+const entries = computed(() => tasks.value.map(task => ({ task, turns: taskTurns(task) })));
+const hasMessages = computed(() => tasks.value.length > 0);
+const { phase: speechPhase, mouthOpen, message: speechMessage, needsPlay, stop, speak, resume, unlock } = useSpeechPlayback();
+function savedAutoSpeech() { try { return sessionStorage.getItem('xumu.autoSpeech') === 'true'; } catch { return false; } }
 const autoSpeech = ref(savedAutoSpeech());
-const { phase: speechPhase, mouthOpen, message: speechMessage, needsPlay,
-  stop: stopSpeech, speak, resume: resumeSpeech, unlock } = useSpeechPlayback();
-const spoken = computed(() => taskSpeech(task.value));
-const speechPending = computed(() => ["synthesizing", "speaking"].includes(speechPhase.value));
-function setAutoSpeech(value) {
-  autoSpeech.value = value;
-  try { sessionStorage.setItem("xumu.autoSpeech", String(value)); } catch { /* Storage may be disabled. */ }
-  if (value) unlock();
-  else stopSpeech();
+function stopSpeech() { stop(); playingKey.value = ''; }
+function setAutoSpeech(value) { autoSpeech.value = value; try { sessionStorage.setItem('xumu.autoSpeech', String(value)); } catch { /* Optional preference. */ } if (value) unlock(); else stopSpeech(); }
+function voiceStart(key) { stopSpeech(); voiceKey.value = key; }
+function voiceState(phase, key) { voiceKey.value = key; voicePhase.value = phase; }
+function appendTranscript(text) { if (props.active && !busy.value) question.value = question.value ? `${question.value}\n${text}` : text; }
+function speechText(turn, task) {
+  return taskSpeech(turn.question ? { status: 'waiting_input', pending_question: { question: turn.question } } : task).text;
 }
-function playSpeech() {
+function play(turn, task, automatic = false) {
   if (!props.active || busy.value || fetching.value || voiceBusy.value) return;
-  if (needsPlay.value) { resumeSpeech(); return; }
-  const text = spoken.value.text;
-  if (text) speak(text);
+  if (playingKey.value === turn.key && needsPlay.value && !automatic) { resume(); return; }
+  const text = speechText(turn, task);
+  if (text) { playingKey.value = turn.key; speak(text, automatic); }
 }
-watch(() => props.active, active => { if (!active) stopSpeech(); });
-const voiceBusy = computed(() => ["preparing", "listening", "stopping", "recognizing"].includes(voicePhase.value));
-watch(() => busy.value || fetching.value || voiceBusy.value, value => emit("busy", value), { flush: "sync" });
-function appendTranscript(text, isReply = false) {
-  if (!props.active || busy.value) return;
-  const input = isReply ? reply : question;
-  input.value = input.value ? `${input.value}\n${text}` : text;
+function humanState(turn) {
+  if (playingKey.value === turn.key && ['speaking','synthesizing'].includes(speechPhase.value)) return speechPhase.value;
+  if (voiceKey.value === turn.key && ['listening','recognizing'].includes(voicePhase.value)) return voicePhase.value;
+  if (busy.value && activeTaskId.value === turn.trace.id && turn.last) return 'thinking';
+  return turn.waiting ? 'waiting' : turn.status === 'failed' ? 'error' : 'idle';
 }
-let controller,
-  viewRequest = 0;
+const welcomeState = computed(() => ['listening','recognizing'].includes(voicePhase.value) ? voicePhase.value : busy.value ? 'thinking' : 'idle');
+let controller, loadController, viewRequest = 0, requestGeneration = 0, stickBottom = true;
+watch(() => busy.value || fetching.value || voiceBusy.value, value => emit('busy', value), { flush: 'sync' });
+watch(() => props.active, active => { if (!active) { stopSpeech(); if (busy.value) controller?.abort(); } });
+function onScroll() { const el = messages.value; if (el) stickBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 100; }
+async function follow(force = false) { await nextTick(); if (messages.value && (force || stickBottom)) messages.value.scrollTop = messages.value.scrollHeight; }
+async function loadSession(id, force = false) {
+  if (busy.value || voiceBusy.value || (!force && session.value?.id === id)) return;
+  const request = ++viewRequest;
+  loadController?.abort(); loadController = new AbortController();
+  stopSpeech(); voicePhase.value = 'idle'; voiceKey.value = ''; partial.value = null; activeTaskId.value = null;
+  error.value = ''; uncertain.value = false; question.value = ''; attachments.value = []; objects.value = []; scenario.value = null;
+  if (!id) { session.value = null; tasks.value = []; fetching.value = false; return; }
+  fetching.value = true;
+  // Never show the previous session's messages under a newly selected title.
+  if (session.value?.id !== id) { tasks.value = []; session.value = null; }
+  try {
+    const result = await api(`/decision/sessions/${encodeURIComponent(id)}`, { signal: loadController.signal });
+    if (request === viewRequest) { session.value = result; tasks.value = result.tasks; stickBottom = true; follow(true); }
+  } catch (e) { if (request === viewRequest && e.name !== 'AbortError') { error.value = e.message; uncertain.value = true; } }
+  finally { if (request === viewRequest) fetching.value = false; }
+}
+watch(() => props.selectedSession?.id, id => loadSession(id), { immediate: true });
+// Renaming a session updates its metadata without reloading or replaying its Tasks.
+watch(() => props.selectedSession, selected => {
+  if (selected?.id === session.value?.id && selected?.title) {
+    session.value.title = selected.title;
+    if (selected.title_is_manual != null) session.value.title_is_manual = selected.title_is_manual;
+  }
+});
+async function loadObjects() {
+  loading.value = true; objectError.value = '';
+  try {
+    const lists = await Promise.all(['pig_batches','pig_houses','breeding_pigs'].map(t => api(`/${t}`)));
+    groups.value = lists.map((r,i) => ({ label: ['猪群','猪舍','种猪'][i], items: r.items.map(o => ({ value: `${['batch','house','pig'][i]}:${o[['batch_id','house_id','pig_id'][i]]}`, label: `${o[['batch_id','house_id','pig_id'][i]]} · ${o.name || o.breed}` })) }));
+  } catch (e) { objectError.value = e.message; } finally { loading.value = false; }
+}
+function chooseScene(s, index) { question.value = s.example; scenario.value = ['nutrition','environment','breeding','production'][index]; }
+function chooseFiles(event) { attachments.value = Array.from(event.target.files || []); event.target.value = ''; }
+function upsert(data) { const index = tasks.value.findIndex(t => t.id === data.id); if (index < 0) tasks.value.push(data); else tasks.value[index] = data; }
+function notifySession() { if (session.value) emit('session-updated', { id: session.value.id, title: session.value.title }); }
+async function submit(replyData = null) {
+  if (busy.value || fetching.value || voiceBusy.value || uncertain.value || !props.active) return;
+  const isReply = !!replyData;
+  if (isReply ? blockedTask.value?.id !== replyData.taskId || blockedTask.value.status !== 'waiting_input' : !!blockedTask.value) return;
+  const text = (isReply ? replyData.answer : question.value).trim();
+  if (!text) { error.value = '请填写问题或补充说明。'; return; }
+  stopSpeech(); if (autoSpeech.value) unlock();
+  voicePhase.value = 'idle'; activeTaskId.value = isReply ? replyData.taskId : null;
+  busy.value = true; error.value = ''; partial.value = null;
+  const generation = ++requestGeneration;
+  let requestSent = false, terminal = null;
+  try {
+    const files = await readAttachments(isReply ? replyData.files : attachments.value);
+    const payload = isReply ? { answer: text } : { question: text, objects: objects.value.map(v => { const [object_type, identifier] = v.split(':'); return { object_type, identifier }; }), ...(scenario.value ? { scenario: scenario.value } : {}) };
+    if (files.length) payload.attachments = files;
+    if (!session.value) { session.value = await api('/decision/sessions', { method: 'POST', body: {} }); notifySession(); }
+    const sessionId = session.value.id;
+    activeTaskId.value = isReply ? replyData.taskId : null;
+    const path = isReply ? `/decision/tasks/${encodeURIComponent(replyData.taskId)}/reply/stream` : `/decision/sessions/${encodeURIComponent(sessionId)}/tasks/stream`;
+    controller = new AbortController(); requestSent = true; stickBottom = true;
+    await streamDecision(path, payload, (event, data) => {
+      if (generation !== requestGeneration || session.value?.id !== sessionId || terminal) return;
+      if (event === 'task_started') {
+        if (data.session_id !== sessionId || (isReply && data.id !== replyData.taskId)) return;
+        activeTaskId.value = data.id; upsert(data);
+        if (!session.value.title_is_manual && session.value.title === '新会话') session.value.title = data.title;
+        if (!isReply) { question.value = ''; attachments.value = []; objects.value = []; scenario.value = null; }
+        notifySession(); follow(true);
+      } else if (['completed','waiting_input','failed'].includes(event)) {
+        if (data.id && data.id === activeTaskId.value && data.session_id === sessionId) {
+          terminal = data; partial.value = null; upsert(data); notifySession();
+        } else if (!data.id) { error.value = data.error || '请求失败'; uncertain.value = true; }
+      } else {
+        const task = tasks.value.find(t => t.id === activeTaskId.value);
+        if (!task || (data.task_id && data.task_id !== task.id)) return;
+        if (event === 'round') {
+          if (data.round <= (task.round_tools.at(-1)?.round || 0)) return;
+          task.round_tools.push(data);
+          task.loaded_skills = data.loaded_skills;
+        } else if (event === 'tool_started' || event === 'tool') {
+          const index = task.tool_calls.findIndex(c => c.tool_call_id === data.tool_call_id && c.round === data.round);
+          const call = event === 'tool_started' ? { ...data, status: 'running' } : data;
+          if (index < 0) task.tool_calls.push(call);
+          else if (event === 'tool') task.tool_calls[index] = call;
+          if (data.loaded_skills) task.loaded_skills = data.loaded_skills;
+        } else if (event === 'answer_delta') {
+          if (data.round !== task.round_tools.at(-1)?.round) return;
+          if (!partial.value || partial.value.taskId !== task.id || partial.value.round !== data.round) partial.value = { taskId: task.id, round: data.round, text: '' };
+          partial.value.text += data.text;
+        } else if (event === 'answer_reset' && partial.value?.taskId === task.id && partial.value.round === data.round) partial.value = null;
+      }
+      follow();
+    }, controller.signal);
+  } catch (e) {
+    error.value = e.message || '会话连接中断。';
+    if (requestSent) { uncertain.value = true; partial.value = null; error.value += ' 请刷新会话查看后端保存状态，不会自动重发问题。'; }
+  } finally {
+    controller = null; busy.value = false;
+    if (terminal && !uncertain.value && !error.value && autoSpeech.value && props.active && !document.hidden && ['waiting_input','completed'].includes(terminal.status)) play(taskTurns(terminal).at(-1), terminal, true);
+    follow();
+  }
+}
+async function revealSource(taskId, source) {
+  await nextTick();
+  const root = [...(messages.value?.querySelectorAll('[data-chat-task]') || [])].find(el => el.dataset.chatTask === taskId);
+  const calls = [...(root?.querySelectorAll('.execution-call') || [])];
+  // For cross-Task charts, open the legal read in this Task, never a global matching ref.
+  const el = calls.find(el => source.read_tool_call_id ? el.dataset.toolCallId === source.read_tool_call_id : el.dataset.resultRef === source.ref);
+  if (!el) { error.value = '当前任务未找到该来源的执行记录，请刷新会话后查看。'; return; }
+  stickBottom = false;
+  const block = el.closest('.execution-block'); if (block) block.open = true;
+  el.open = true; await nextTick(); el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+function offline() { if (busy.value) controller?.abort(); }
+onMounted(() => { loadObjects(); window.addEventListener('offline', offline); });
+onBeforeUnmount(() => { viewRequest++; requestGeneration++; controller?.abort(); loadController?.abort(); stopSpeech(); window.removeEventListener('offline', offline); });
 const scenes = [
   {
     title: "营养智能决策",
@@ -86,498 +187,44 @@ const scenes = [
       "比较PG-001在2026年8月1日末至8日末和8日末至15日末的生产指标，估算达到110kg还需多少天。",
   },
 ];
-
-const statuses = {
-  running: "运行中",
-  waiting_input: "等待补充",
-  completed: "已完成",
-  failed: "失败",
-};
-const statusText = computed(() =>
-  task.value?.limited_conclusion
-    ? "有限结论 · 分析未完整完成"
-    : statuses[task.value?.status] || "",
-);
-// A display mapping only; no independent digital-human task lifecycle.
-const human = computed(() => {
-  if (speechPhase.value === "speaking") return { state: "speaking", text: task.value?.limited_conclusion ? "正在播报有限结论 · 分析受限" : "正在语音播报" };
-  if (speechPhase.value === "synthesizing") return { state: "synthesizing", text: task.value?.limited_conclusion ? "正在准备语音 · 分析受限" : "正在准备语音" };
-  if (busy.value) return { state: "thinking", text: "正在分析养殖问题" };
-  if (voicePhase.value === "listening") return { state: "listening", text: "正在聆听" };
-  if (voicePhase.value === "recognizing") return { state: "recognizing", text: "正在识别语音" };
-  if (voicePhase.value === "preparing") return { state: "idle", text: "请允许使用麦克风" };
-  if (voicePhase.value === "stopping") return { state: "idle", text: "正在准备录音文件" };
-  if (voicePhase.value === "ready") return { state: "idle", text: "请确认识别结果" };
-  if (voicePhase.value === "error") return { state: "error", text: "语音输入未完成，可重试或输入文字" };
-  if (disconnected.value) return { state: "error", text: "连接异常，请刷新任务查看结果" };
-  if (error.value) return { state: "error", text: "请求异常，请查看页面提示" };
-  if (task.value?.status === "failed") return { state: "error", text: "任务执行异常，请查看错误详情" };
-  if (task.value?.limited_conclusion) return { state: "idle", text: "分析受限，仅取得有限结论" };
-  if (task.value?.status === "waiting_input") return { state: "waiting", text: "需要您补充信息" };
-  if (task.value?.status === "completed") return { state: "finished", text: "分析已完成" };
-  if (task.value?.status === "running") return { state: "idle", text: "任务尚未完成，状态待刷新" };
-  return { state: "idle", text: "等待您的提问" };
-});
-function setBusy(value) {
-  busy.value = value;
-}
-async function loadObjects() {
-  loading.value = true;
-  objectError.value = "";
-  try {
-    const lists = await Promise.all(
-      ["pig_batches", "pig_houses", "breeding_pigs"].map((t) => api(`/${t}`)),
-    );
-    groups.value = lists.map((r, i) => ({
-      label: ["猪群", "猪舍", "种猪"][i],
-      items: r.items.map((o) => ({
-        value: `${["batch", "house", "pig"][i]}:${o[["batch_id", "house_id", "pig_id"][i]]}`,
-        label: `${o[["batch_id", "house_id", "pig_id"][i]]} · ${o.name || o.breed}`,
-      })),
-    }));
-  } catch (e) {
-    objectError.value = e.message;
-  } finally {
-    loading.value = false;
-  }
-}
-async function loadTask(id, force = false) {
-  if (!id || busy.value || voiceBusy.value || (!force && task.value?.id === id)) return;
-  stopSpeech();
-  voicePhase.value = "idle";
-  const request = ++viewRequest;
-  fetching.value = true;
-
-  error.value = "";
-  disconnected.value = false;
-  try {
-    const result = await api(`/decision/tasks/${encodeURIComponent(id)}`);
-    if (request === viewRequest) {
-      task.value = result;
-      reply.value = "";
-      attachments.value = [];
-    }
-  } catch (e) {
-    if (request === viewRequest) {
-      task.value = null;
-      error.value = e.message;
-    }
-  } finally {
-    if (request === viewRequest) {
-      fetching.value = false;
-
-    }
-  }
-}
-watch(
-  () => props.selectedTask?.id,
-  (id) => loadTask(id),
-  { immediate: true },
-);
-function offline() {
-  if (busy.value && controller) controller.abort(new Error("网络已断开，决策连接中断。"));
-}
-onMounted(() => { loadObjects(); window.addEventListener("offline", offline); });
-onBeforeUnmount(() => {
-  viewRequest++;
-  window.removeEventListener("offline", offline);
-  controller?.abort();
-});
-function chooseScene(s, index) {
-  question.value = s.example;
-  scenario.value = ["nutrition", "environment", "breeding", "production"][
-    index
-  ];
-}
-function chooseFiles(event) {
-  attachments.value = Array.from(event.target.files || []);
-  event.target.value = "";
-}
-async function readFiles() {
-  return Promise.all(
-    attachments.value.map(async (file) => {
-      if (!/\.(csv|txt)$/i.test(file.name))
-        throw new Error("临时附件仅支持CSV和TXT。");
-      if (file.size > 200000)
-        throw new Error(`${file.name} 超过200KB，请缩小附件。`);
-      let content;
-      try {
-        content = new TextDecoder("utf-8", { fatal: true }).decode(
-          await file.arrayBuffer(),
-        );
-      } catch {
-        throw new Error(`${file.name} 须使用UTF-8编码。`);
-      }
-      return { filename: file.name, content };
-    }),
-  );
-}
-async function submit(isReply = false) {
-  if (busy.value || fetching.value || voiceBusy.value) return;
-  stopSpeech();
-  if (autoSpeech.value) unlock();
-  voicePhase.value = "idle";
-  const text = (isReply ? reply.value : question.value).trim();
-  if (!text) {
-    error.value = "请填写问题或补充说明。";
-    return;
-  }
-  setBusy(true);
-  if (isReply && task.value) task.value = { ...task.value, presentation: null, presentation_error: null };
-  error.value = "";
-  disconnected.value = false;
-  let started = false, terminal = null;
-  try {
-    const files = await readFiles();
-    const payload = isReply
-      ? { answer: text }
-      : {
-          question: text,
-          objects: objects.value.map((value) => {
-            const split = value.indexOf(":");
-            return {
-              object_type: value.slice(0, split),
-              identifier: value.slice(split + 1),
-            };
-          }),
-          ...(scenario.value ? { scenario: scenario.value } : {}),
-        };
-    if (files.length) payload.attachments = files;
-    const path = isReply
-      ? `/decision/tasks/${encodeURIComponent(task.value.id)}/reply/stream`
-      : "/decision/tasks/stream";
-    controller = new AbortController();
-    await streamDecision(
-      path,
-      payload,
-      (event, data) => {
-        if (event === "task_started") {
-          started = true;
-          task.value = data;
-          reply.value = "";
-          attachments.value = [];
-          emit("task-updated", data);
-        } else if (event === "round" && task.value) {
-          task.value.round_tools.push(data);
-          task.value.loaded_skills = data.loaded_skills;
-        } else if (event === "tool" && task.value) {
-          if (
-            !task.value.tool_calls.some(
-              (c) => c.tool_call_id === data.tool_call_id,
-            )
-          )
-            task.value.tool_calls.push(data);
-          task.value.loaded_skills = data.loaded_skills;
-        } else if (["completed", "waiting_input", "failed"].includes(event)) {
-          if (data.id) {
-            if (!terminal) terminal = data;
-            task.value = data;
-            emit("task-updated", data);
-          } else {
-            error.value = data.error || "任务请求失败";
-          }
-        }
-      },
-      controller.signal,
-    );
-  } catch (e) {
-    error.value = e.message || "决策连接中断。";
-    if (started) {
-      disconnected.value = true;
-      error.value += " 请刷新历史查看已保存结果，不会自动重发问题。";
-    }
-  } finally {
-    controller = null;
-    setBusy(false);
-    // Only a terminal event from this actual submission can autoplay. History never enters here.
-    if (terminal && !disconnected.value && !error.value && autoSpeech.value && props.active && !document.hidden &&
-        ["waiting_input", "completed"].includes(terminal.status)) {
-      const text = taskSpeech(terminal).text;
-      if (text) speak(text, true);
-    }
-  }
-}
-const conversation = computed(() => {
-  if (!task.value) return [];
-  const inputs = task.value.user_inputs?.length
-    ? task.value.user_inputs
-    : [{ text: task.value.question, context: {} }];
-  const asks = (task.value.tool_calls || [])
-    .map((c, index) => ({ ...c, index }))
-    .filter((c) => c.name === "ask_user" && c.status === "success");
-  const items = [];
-  inputs.forEach((input, index) => {
-    items.push({
-      type: "user",
-      text: input.text,
-      attachments: input.context?.attachments || [],
-      index,
-    });
-    const start = input.tool_call_offset,
-      next = inputs[index + 1]?.tool_call_offset;
-    const questions =
-      start == null
-        ? asks[index]
-          ? [asks[index]]
-          : []
-        : asks.filter(
-            (c) => c.index >= start && (next == null || c.index < next),
-          );
-    for (const q of questions)
-      items.push({
-        type: "question",
-        text: q.result.question,
-        index: q.tool_call_id,
-      });
-  });
-  return items;
-});
 </script>
 <template>
-  <div
-    v-loading="fetching"
-    :class="task ? 'decision-workspace' : 'decision-home'"
-  >
-    <el-alert
-      v-if="error"
-      :title="error"
-      type="error"
-      :closable="false"
-      class="feedback"
-    />
-    <el-button
-      v-if="error && selectedTask?.id && !task"
-      @click="loadTask(selectedTask.id, true)"
-      >重新加载任务</el-button
-    >
-    <template v-if="!task">
-      <div class="human-home-layout">
-        <aside class="human-welcome">
-          <DigitalHuman :state="human.state" :status-text="human.text" :mouth-open="mouthOpen" />
-          <div class="speech-controls home-speech-controls">
-            <el-switch aria-label="自动播报新回复" :model-value="autoSpeech" :disabled="busy || voiceBusy" @change="setAutoSpeech" active-text="自动播报新回复" />
-            <p class="muted small">开启后播报新的追问与结论</p>
-          </div>
-          <p class="human-greeting">您好，我是您的养殖决策助手。<br />您可以向我咨询营养、环控、育种和生产方面的问题。</p>
-        </aside>
-        <div class="human-home-content">
-          <div class="home-introduction"><span class="eyebrow">养殖问题 · 专业分析</span><h1>从您的养殖问题开始</h1><p>选择一个场景，或直接输入问题。</p></div>
-      <div class="scene-grid">
-        <button
-          v-for="(s, i) in scenes"
-          :key="s.title"
-          class="scene-card"
-          :disabled="busy || voiceBusy"
-          @click="chooseScene(s, i)"
-        >
-          <span class="scene-icon">{{ s.icon }}</span>
-          <div>
-            <h3>{{ s.title }}</h3>
-            <p>{{ s.description }}</p>
-          </div>
-          <span class="scene-arrow">↗</span>
-        </button>
+  <div class="chat-workspace" v-loading="fetching" :class="{ 'is-welcome': !hasMessages }">
+    <header class="chat-header"><span>{{ selectedSession?.title || session?.title || '新会话' }}</span><div><el-switch aria-label="自动播报新回复" :model-value="autoSpeech" :disabled="busy || voiceBusy" active-text="自动播报" @change="setAutoSpeech" /><el-button v-if="session?.id || selectedSession?.id" link :disabled="busy || voiceBusy || fetching" @click="loadSession(session?.id || selectedSession.id, true)">刷新会话</el-button></div></header>
+    <el-alert v-if="error" class="chat-error" :title="error" type="error" :closable="false" />
+    <div ref="messages" class="chat-messages" @scroll="onScroll">
+      <div v-if="!hasMessages" class="chat-welcome">
+        <DigitalHuman :state="welcomeState" :status-text="voicePhase === 'ready' ? '请确认识别结果' : ''" />
+        <h1>你好，我是禾安</h1><p class="muted">从一个养殖问题开始，我们一起找到有依据的答案。</p>
+        <div class="chat-suggestions"><button v-for="(s,i) in scenes" :key="s.title" :disabled="inputDisabled" @click="chooseScene(s,i)"><span>{{ s.icon }}</span><strong>{{ s.title }}</strong><small>{{ s.description }}</small></button></div>
       </div>
-      <section class="composer">
-        <VoiceInput :disabled="busy || fetching" :active="active" @before-start="stopSpeech()" @state-change="voicePhase = $event" @transcript="appendTranscript($event)" />
-        <el-input
-          v-model="question"
-          :disabled="busy || voiceBusy"
-          type="textarea"
-          :rows="4"
-          resize="vertical"
-          aria-label="养殖问题"
-          placeholder="描述养殖问题，可关联档案或提供临时数据…"
-        />
-        <div class="composer-controls">
-          <el-select
-            v-model="objects"
-            :disabled="busy || voiceBusy"
-            multiple
-            collapse-tags
-            :max-collapse-tags="2"
-            filterable
-            :loading="loading"
-            aria-label="关联养殖对象"
-            placeholder="关联猪群、猪舍或多个种猪（可选）"
-            style="flex: 1; min-width: 260px"
-            ><el-option-group
-              v-for="group in groups"
-              :key="group.label"
-              :label="group.label"
-              ><el-option
-                v-for="o in group.items"
-                :key="o.value"
-                :value="o.value"
-                :label="o.label" /></el-option-group></el-select
-          ><label class="file-button"
-            >＋ 临时附件<input
-              type="file"
-              multiple
-              class="hidden"
-              :disabled="busy || voiceBusy"
-              accept=".csv,.txt"
-              aria-label="临时数据附件"
-              @change="chooseFiles" /></label
-          ><el-button
-            type="primary"
-            :loading="busy"
-            :disabled="!question.trim() || voiceBusy"
-            @click="submit(false)"
-            >{{ busy ? "正在创建任务…" : "发送问题" }}</el-button
-          >
-        </div>
-        <div v-for="(file, i) in attachments" :key="i" class="attachment">
-          {{ file.name
-          }}<el-button link :disabled="busy || voiceBusy" @click="attachments.splice(i, 1)"
-            >移除</el-button
-          >
-        </div>
-        <el-alert
-          v-if="objectError"
-          :title="objectError"
-          type="error"
-          :closable="false"
-        /><el-button v-if="objectError" link @click="loadObjects"
-          >重新加载对象</el-button
-        >
-      </section>
-      <p class="decision-note">
-        可直接提出跨领域问题。临时CSV /
-        TXT仅用于当前分析，不写入养殖档案与记录。
-      </p>
-        </div>
+      <div v-else class="chat-thread">
+        <article v-for="entry in entries" :key="entry.task.id" :data-chat-task="entry.task.id" class="chat-task">
+          <ChatTurn v-for="turn in entry.turns" :key="turn.key" :turn="turn" :task="entry.task" :active="active"
+            :busy="busy && activeTaskId === entry.task.id && turn.last" :locked="busy || fetching" :voice-busy="voiceBusy"
+            :can-reply="turn.waiting && !busy && !uncertain" :transient="turn.last && partial?.taskId === entry.task.id ? partial.text : ''"
+            :human-state="humanState(turn)" :animated="playingKey === turn.key && speechPhase === 'speaking' || busy && activeTaskId === entry.task.id && turn.last || voiceKey === turn.key && voiceBusy"
+            :mouth-open="playingKey === turn.key ? mouthOpen : 0" :speech-phase="playingKey === turn.key ? speechPhase : 'idle'"
+            :speech-message="playingKey === turn.key ? speechMessage : ''" :needs-play="playingKey === turn.key && needsPlay"
+            @reply="submit" @play="play($event, entry.task)" @stop="stopSpeech" @voice-start="voiceStart" @voice-state="voiceState" @source="revealSource(entry.task.id, $event)" />
+        </article>
       </div>
-    </template>
-    <template v-else>
-      <div class="task-heading">
-        <DigitalHuman compact :state="human.state" :status-text="human.text" :mouth-open="mouthOpen" />
-        <div class="task-title">
-          <span class="eyebrow">INTELLIGENT DECISION</span>
-          <h1>智能决策</h1>
-          <p class="muted small">
-            任务 {{ task.id }} · 创建 {{ task.created_at?.replace("T", " ") }} ·
-            更新 {{ task.updated_at?.replace("T", " ") }}
-          </p>
+    </div>
+    <footer class="chat-composer-wrap">
+      <div class="chat-composer">
+        <p v-if="blockedTask?.status === 'waiting_input'" class="composer-notice">请先完成上方补充信息，再继续新的问题。</p>
+        <p v-else-if="blockedTask?.status === 'running' && !busy || uncertain" class="composer-notice">状态待确认，请刷新会话；不会自动重发问题。</p>
+        <el-input v-model="question" type="textarea" :autosize="{ minRows: 2, maxRows: 5 }" resize="none" :disabled="inputDisabled" aria-label="养殖问题" placeholder="输入养殖问题，或继续询问本次会话…" />
+        <div class="chat-input-tools">
+          <VoiceInput :key="session?.id || 'draft'" :active="active" :disabled="busy || fetching || !!blockedTask || uncertain" @before-start="voiceStart('composer')" @state-change="voiceState($event, 'composer')" @transcript="appendTranscript" />
+          <label class="file-button">＋ 附件<input type="file" multiple accept=".csv,.txt" class="hidden" aria-label="临时数据附件" :disabled="inputDisabled" @change="chooseFiles" /></label>
+          <details class="object-picker"><summary>关联对象{{ objects.length ? `（${objects.length}）` : '' }}</summary><el-select v-model="objects" multiple collapse-tags filterable :disabled="inputDisabled" :loading="loading" aria-label="关联养殖对象" placeholder="选择猪群、猪舍或种猪"><el-option-group v-for="g in groups" :key="g.label" :label="g.label"><el-option v-for="o in g.items" :key="o.value" :value="o.value" :label="o.label" /></el-option-group></el-select></details>
+          <el-button class="chat-send" type="primary" :loading="busy" :disabled="inputDisabled || !question.trim()" @click="submit()">发送</el-button>
         </div>
-        <el-tag
-          :type="
-            task.status === 'failed'
-              ? 'danger'
-              : task.limited_conclusion || task.status === 'waiting_input'
-                ? 'warning'
-                : task.status === 'completed'
-                  ? 'success'
-                  : 'info'
-          "
-          size="large"
-          data-testid="task-status"
-          >{{ statusText }}</el-tag
-        ><el-button v-if="!busy" :disabled="voiceBusy" @click="loadTask(task.id, true)"
-          >刷新任务</el-button
-        >
+        <div v-for="(file,i) in attachments" :key="i" class="attachment">{{ file.name }}<el-button link :disabled="inputDisabled" @click="attachments.splice(i,1)">移除</el-button></div>
+        <p v-if="objectError" class="voice-error small">{{ objectError }} <el-button link @click="loadObjects">重新加载对象</el-button></p>
       </div>
-      <div class="speech-controls" :data-phase="speechPhase">
-        <el-switch aria-label="自动播报新回复" :model-value="autoSpeech" :disabled="busy || voiceBusy" @change="setAutoSpeech" active-text="自动播报新回复" />
-        <el-button :disabled="!spoken.text || busy || fetching || voiceBusy || speechPending" @click="playSpeech()">{{ needsPlay ? '点击播放语音' : '播放 / 重新播报' }}</el-button>
-        <el-button v-if="speechPending || needsPlay" @click="stopSpeech()">停止播报</el-button>
-        <span class="speech-message" :class="{ 'voice-error': speechPhase === 'error' }" role="status">{{ speechMessage || spoken.note }}</span>
-      </div>
-      <el-alert
-        v-if="task.limited_conclusion"
-        type="warning"
-        title="工具调用达到上限，当前报告仅为有限结论，不代表完整分析成功。"
-        :closable="false"
-        class="feedback"
-      />
-      <el-alert
-        v-if="task.status === 'failed'"
-        type="error"
-        :title="task.error || '任务执行失败'"
-        description="可查看已取得的结果；重新分析请新建决策。"
-        :closable="false"
-        class="feedback"
-      />
-      <el-alert
-        v-if="task.status === 'running'"
-        type="info"
-        :title="
-          busy
-            ? 'Agent正在分析，右侧展示实际执行事件。'
-            : task.status_note || '尚无最终状态，请刷新任务查看已保存结果。'
-        "
-        :closable="false"
-        class="feedback"
-      />
-      <div class="decision-columns">
-        <div class="decision-main">
-          <section class="conversation">
-            <div
-              v-for="(item, index) in conversation"
-              :key="index"
-              :class="['conversation-message', item.type]"
-            >
-              <strong>{{
-                item.type === "user"
-                  ? item.index === 0
-                    ? "用户问题"
-                    : "用户补充"
-                  : "需要补充的信息"
-              }}</strong>
-              <p>{{ item.text }}</p>
-              <details
-                v-for="(file, i) in item.attachments"
-                :key="i"
-                class="conversation-attachment"
-              >
-                <summary>附件 · {{ file.filename }}</summary>
-                <pre class="snippet">{{ file.content }}</pre>
-              </details>
-            </div>
-          </section>
-          <section
-            v-if="task.status === 'waiting_input' && !busy && !disconnected"
-            class="panel reply-panel"
-          >
-            <h3>补充后继续原任务</h3>
-            <p>{{ task.pending_question?.question }}</p>
-            <VoiceInput :key="task.id" :disabled="busy || fetching" :active="active" @before-start="stopSpeech()" @state-change="voicePhase = $event" @transcript="appendTranscript($event, true)" />
-            <el-input
-              v-model="reply"
-              type="textarea"
-              :rows="3"
-              aria-label="补充回答"
-              placeholder="补充必要信息，也可明确修改分析条件…"
-            />
-            <div class="composer-controls">
-              <label class="file-button"
-                >＋ 补充附件<input
-                  type="file"
-                  multiple
-                  class="hidden"
-                  accept=".csv,.txt"
-                  aria-label="补充数据附件"
-                  @change="chooseFiles" /></label
-              ><el-button
-                type="primary"
-                :disabled="!reply.trim() || voiceBusy"
-                @click="submit(true)"
-                >提交补充并继续</el-button
-              >
-            </div>
-            <div v-for="(file, i) in attachments" :key="i" class="attachment">
-              {{ file.name
-              }}<el-button link @click="attachments.splice(i, 1)"
-                >移除</el-button
-              >
-            </div>
-          </section>
-          <DecisionCharts :task="task" :active="active">
-            <DecisionReport v-if="task.report" :key="task.id + task.updated_at" :report="task.report" :citations="task.citations" />
-          </DecisionCharts>
-        </div>
-        <ExecutionPanel :task="task" :busy="busy" />
-      </div>
-    </template>
+      <p class="composer-footnote">临时附件仅用于分析，不写入业务档案。语音识别后请确认文字再发送。</p>
+    </footer>
   </div>
 </template>

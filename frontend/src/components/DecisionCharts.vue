@@ -16,10 +16,9 @@ function scope(item) {
   const period = p.every(Boolean) && p.length === 2 ? `${p[0]} → ${p[1]}` : item.scope?.temporary ? '用户临时数据' : '范围详见数据来源';
   return [objects, period].filter(Boolean).join(' · ');
 }
-function reveal(source) {
-  const el = [...document.querySelectorAll('.execution-call')].find(el => el.dataset.resultRef === source.ref || (source.read_tool_call_id && el.dataset.toolCallId === source.read_tool_call_id));
-  if (el) { el.open = true; el.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
-}
+const emit = defineEmits(['source']);
+function reveal(source) { emit('source', source); }
+
 function rows(item) { return item.rows.slice((page.value - 1) * pageSize, page.value * pageSize); }
 </script>
 <template>

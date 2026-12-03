@@ -127,7 +127,7 @@ export async function streamDecision(path, body, onEvent, signal) {
     consume();
     if (!terminal)
       throw new Error(
-        "连接中断，尚未收到最终状态。请刷新历史任务查看已保存结果；不会自动重发问题。",
+        "连接中断，尚未收到最终状态。请刷新会话查看已保存结果；不会自动重发问题。",
       );
   } finally {
     await reader.cancel().catch(() => {});

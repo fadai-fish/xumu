@@ -5,6 +5,7 @@ import DOMPurify from "dompurify";
 import { safeUrl } from "../api";
 const props = defineProps({
   report: String,
+  chat: Boolean,
   citations: { type: Array, default: () => [] },
 });
 const preview = ref(null), overflow = ref(false);
@@ -52,9 +53,9 @@ function click(event) {
 </script>
 <template>
   <section class="panel report-panel">
-    <h2>决策结论与建议</h2>
-    <div ref="preview" class="markdown-report report-preview" @click="click" v-html="rendered"></div>
-    <p v-if="overflow" class="muted small">报告较长，下方可展开完整报告。</p>
+    <h2 v-if="!chat">决策结论与建议</h2>
+    <div ref="preview" class="markdown-report" :class="{ 'report-preview': !chat }" @click="click" v-html="rendered"></div>
+    <p v-if="overflow && !chat" class="muted small">报告较长，下方可展开完整报告。</p>
     <div v-if="citations.length" class="report-sources">
       <h3>本任务知识来源</h3>
       <button
@@ -68,7 +69,7 @@ function click(event) {
         }}<small>{{ c.source_id }} · {{ c.location || "未提供定位" }}</small>
       </button>
     </div>
-    <details v-if="overflow" class="full-report">
+    <details v-if="overflow && !chat" class="full-report">
       <summary>展开完整决策报告</summary>
       <div class="markdown-report" @click="click" v-html="rendered"></div>
     </details>
