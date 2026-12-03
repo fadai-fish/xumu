@@ -34,8 +34,8 @@ def main():
         assert all(v["inserted"] == 0 for v in repeated["tables"].values())
         assert db.get_row("pig_houses", "A01", path)["name"] == "用户修改的名称"
         with db.connect(path) as conn:
-            assert conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table'").fetchone()[0] == 12
-            for table in ("knowledge_documents", "knowledge_chunks", "reference_standards", "decision_tasks"):
+            assert conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table'").fetchone()[0] == 13
+            for table in ("knowledge_documents", "knowledge_chunks", "reference_standards", "decision_tasks", "decision_sessions"):
                 assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
         assert db.get_batch_house("PG-001", "2026-08-09", "2026-08-15", path)["house"]["house_id"] == "A01"
         assert db.get_batch_house("PG-002", "2026-08-09", "2026-08-15", path)["house"] is None
@@ -43,7 +43,7 @@ def main():
         assert len(db.get_growth_records("PG-001", "2026-08-01", "2026-08-15", path)) == 15
         assert len(db.get_environment_records("A01", "2026-08-09", "2026-08-15", path)) == 14
         assert len(db.get_reproduction_comparison(["S001", "S002", "S003"], 2, 4, path)) == 9
-        print("PASS: 12 tables, unified seed records, repeat initialization preserves user edits, related queries")
+        print("PASS: 13 tables, unified seed records, repeat initialization preserves user edits, related queries")
 
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))

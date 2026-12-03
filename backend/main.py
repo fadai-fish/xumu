@@ -2,6 +2,7 @@
 
 import sqlite3
 import asyncio
+import logging
 from threading import Thread, Event
 from contextlib import asynccontextmanager
 from typing import Literal
@@ -11,9 +12,9 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import ValidationError
 
-from . import db, knowledge, standards, tasks, speech
+from . import db, knowledge, standards, tasks, speech, sessions
 from .init_data import CsvImportError, csv_template, import_csv
-from .schemas import Domain, KnowledgeSearch, ReferenceStandard, StandardQuery, DecisionCreate, DecisionReply
+from .schemas import Domain, KnowledgeSearch, ReferenceStandard, StandardQuery, DecisionCreate, DecisionReply, SessionCreate, SessionRename
 
 
 def create_app(path=None):
@@ -21,8 +22,14 @@ def create_app(path=None):
 
     @asynccontextmanager
     async def lifespan(app):
-        db.init_db(selected_path)
-        yield
+        # One server per SQLite file. Recovery runs here only, never in init_db.
+        with sessions.server_lock(selected_path):
+            db.init_db(selected_path)
+            app.state.task_recovery = sessions.recover_interrupted(selected_path)
+            if app.state.task_recovery["preserved_unconfirmed_or_live"]:
+                logging.getLogger(__name__).warning("保留%d条仍存活或无法确认进程归属的running任务，未自动标记失败",
+                    len(app.state.task_recovery["preserved_unconfirmed_or_live"]))
+            yield
 
     app = FastAPI(
         title="大模型驱动的生猪养殖数字人交互式辅助决策系统 V1.0",
@@ -69,6 +76,10 @@ def create_app(path=None):
     @app.exception_handler(ValidationError)
     async def validation_error(request, exc):
         return JSONResponse(status_code=422, content={"detail": exc.errors(include_url=False, include_context=False, include_input=False)})
+
+    @app.exception_handler(sessions.SessionConflict)
+    async def session_conflict(request, exc):
+        return JSONResponse(status_code=409, content={"detail": str(exc)})
 
     @app.exception_handler(ValueError)
     async def value_error(request, exc):
@@ -229,7 +240,7 @@ def create_app(path=None):
         standards.delete_standard(identifier, selected_path)
         return Response(status_code=204)
 
-    def decision_stream(payload, task_id=None):
+    def decision_stream(payload, task_id=None, session_id=None):
         # One request-local channel, not a task scheduler. A disconnected browser does not
         # repeat execution; the worker finishes and saves through the existing tasks module.
         async def events():
@@ -252,7 +263,7 @@ def create_app(path=None):
                                    on_round=lambda record: emit("round", record),
                                    on_tool=lambda record: emit("tool", tasks.public_tool_record(record)))
                     result = (tasks.reply_task(task_id, payload, **options) if task_id
-                              else tasks.create_task(payload, **options))
+                              else tasks.create_task(payload, session_id=session_id, **options))
                     emit(result["status"], result)  # task_detail after final SQLite save
                 except Exception as exc:
                     from .agent import _error_message
@@ -272,6 +283,35 @@ def create_app(path=None):
 
         return StreamingResponse(events(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    @app.post("/api/decision/sessions", tags=["决策会话"], status_code=201)
+    def session_create(payload: SessionCreate = Body(default=SessionCreate())):
+        return sessions.create_session(payload.model_dump(exclude_unset=True), selected_path)
+
+    @app.get("/api/decision/sessions", tags=["决策会话"])
+    def session_list(q: str | None = None, limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0)):
+        return sessions.list_sessions(q, limit, offset, selected_path)
+
+    @app.get("/api/decision/sessions/{session_id}", tags=["决策会话"])
+    def session_detail(session_id: str):
+        return sessions.session_detail(session_id, selected_path)
+
+    @app.patch("/api/decision/sessions/{session_id}", tags=["决策会话"])
+    def session_rename(session_id: str, payload: SessionRename):
+        return sessions.rename_session(session_id, payload.model_dump(), selected_path)
+
+    @app.delete("/api/decision/sessions/{session_id}", tags=["决策会话"], status_code=204)
+    def session_delete(session_id: str):
+        sessions.delete_session(session_id, selected_path)
+        return Response(status_code=204)
+
+    @app.post("/api/decision/sessions/{session_id}/tasks", tags=["决策会话"], status_code=201)
+    def session_task_create(session_id: str, payload: DecisionCreate):
+        return sessions.create_task(session_id, payload.model_dump(exclude_unset=True), path=selected_path)
+
+    @app.post("/api/decision/sessions/{session_id}/tasks/stream", tags=["决策会话"])
+    def session_task_stream(session_id: str, payload: DecisionCreate):
+        return decision_stream(payload.model_dump(exclude_unset=True), session_id=session_id)
 
     @app.post("/api/decision/tasks/stream", tags=["智能决策"])
     def decision_create_stream(payload: DecisionCreate):

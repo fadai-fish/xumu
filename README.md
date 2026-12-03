@@ -71,6 +71,7 @@ python -m backend.init_check
 python -m backend.sql_check
 python -m backend.skill_check
 python -m backend.presentation_check
+python -m backend.session_check
 ```
 
 `stage51_check`只读核对当前库中的模拟种子，用户修改过种子会报告差异；增删改验证使用临时库。`init_check`使用自动清理的临时库验证完整命令、真实Embedding检索、重复执行与失败退出码，需要有效的Embedding配置。以上是验收脚本，不是部署初始化入口。
@@ -158,3 +159,37 @@ git archive --format=zip --output=xumu-source.zip HEAD README.md .env.example .g
 点击展示项的“数据来源与限制”可查看全部来源，并跳转右侧原始调用。未生成展示方案时只显示报告，不套用专业固定图表。用户补充后旧方案失效；历史方案直接由保存的配置和工具结果恢复，不重新执行SQL或模型。5.5以前的历史任务正常显示原报告与执行轨迹，不补造图表。
 
 `python -m backend.presentation_check` 使用临时库验证引用、合并、单位、业务限制及历史恢复；其中协议替身仅用于确定性的任务生命周期测试，不代表真实模型验收。实际参数协议、真实模型记录及浏览器截图见 [5.5动态展示验收](docs/验收/5.5动态展示验收.md)。
+
+
+## 会话与任务接口（5.6.1）
+
+同一Session可连续创建多个独立Task；只有Agent追问后的补充继续原Task。新Task独立使用10轮、28次工具预算，不注入前序Task消息，不复用其图表来源。当前前端继续使用原Task接口，聊天式会话界面和跨Task上下文尚未接入。
+
+已有部署升级时，先停止旧后端并备份SQLite文件，然后使用原命令启动**单worker**后端：
+
+```bash
+python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 --workers 1
+```
+
+启动自动执行增量结构迁移：新增 `decision_sessions`，每条原Task分别进入一个Session，顺序为1；保留Task ID及所有原字段。无需重新运行完整初始化、导入数据包或重建Embedding索引。迁移可以重复执行。首次部署仍使用原统一初始化入口。
+
+同一数据库只运行一个后端实例；不要同时通过CLI启动任务。后端使用数据库旁的 `.server.lock` 文件保持进程锁，关闭后锁自动释放，**不要在服务运行时删除锁文件**。支持macOS/Linux，Windows使用WSL；不支持多worker、多主机共享SQLite部署。
+
+| 方法 | 接口 | 用途 |
+|---|---|---|
+| POST | `/api/decision/sessions` | 空body或`{}`创建空会话；可传`{"title":"自定义标题"}` |
+| GET | `/api/decision/sessions?q=营养&limit=20&offset=0` | 按最后更新时间倒序查询、搜索及分页 |
+| GET | `/api/decision/sessions/{session_id}` | 会话和按turn_index排列的完整Task详情 |
+| PATCH | `/api/decision/sessions/{session_id}` | `{"title":"新标题"}`重命名，不再自动覆盖 |
+| DELETE | `/api/decision/sessions/{session_id}` | 事务删除会话及所属Task；running禁止，waiting_input可明确放弃 |
+| POST | `/api/decision/sessions/{session_id}/tasks` | `{"question":"完整问题"}`创建并执行新Task |
+| POST | `/api/decision/sessions/{session_id}/tasks/stream` | 相同参数，沿用原SSE事件 |
+| POST | `/api/decision/tasks/{task_id}/reply` | `{"answer":"补充内容"}`恢复waiting_input Task；原reply/stream仍可用 |
+
+其余对象、周期、附件等参数沿用DecisionCreate/DecisionReply；Swagger可查看。原独立创建接口自动创建Session。Task详情和SSE开始/结束事件增加session_id、turn_index；round/tool事件协议保持不变。普通HTTP状态冲突返回409；SSE在响应流已建立后通过failed事件返回错误，不重复执行任务。
+
+新Task创建和补充恢复使用SQLite短事务及唯一索引保护，LLM调用期间不占用写事务。创建、完成、失败、等待补充均更新会话时间。空会话默认“新会话”，首问截取前80字符作为默认标题；手动命名通过额外布尔字段保留，即使手动改为“新会话”也不会覆盖。
+
+仅在正式应用启动时检查残留running任务：本阶段会在任务context记录执行主机和PID，确认同机进程已退出才改为failed并保存中断原因，不重跑Agent，已保存结果保留。waiting_input不变。无进程信息的旧版running任务、其他主机任务、存活或被复用的PID、无权限确认的PID均保守保留，并在启动日志提示；管理员需要核实此类历史异常，不能安全推断已退出而强行解锁。
+
+`python -m backend.session_check` 在隔离数据库上使用确定性模型协议替身，验证迁移、连续任务、追问、并发、实际子进程退出恢复、HTTP/SSE及历史恢复；不是实际LLM验收。简洁记录见 [5.6.1验收](docs/验收/5.6.1会话与任务管理验收.md)。

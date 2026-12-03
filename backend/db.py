@@ -5,6 +5,7 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import date, timedelta
 from pathlib import Path
+from uuid import uuid4
 
 from .schemas import TABLES, parse_day, parse_time
 from . import batch_history
@@ -72,6 +73,11 @@ CREATE TABLE IF NOT EXISTS reference_standards (
  conditions TEXT, source_id TEXT, source_url TEXT, locator TEXT, reference_type TEXT,
  status TEXT NOT NULL DEFAULT 'active', CHECK(lower IS NULL OR upper IS NULL OR lower<=upper)
 );
+CREATE TABLE IF NOT EXISTS decision_sessions (
+ id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL,
+ created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+ title_is_manual INTEGER NOT NULL DEFAULT 0 CHECK(title_is_manual IN (0,1))
+);
 CREATE TABLE IF NOT EXISTS decision_tasks (
  id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL,
  status TEXT NOT NULL CHECK(status IN ('running','waiting_input','completed','failed')),
@@ -106,7 +112,35 @@ def init_db(path=None):
     path.parent.mkdir(parents=True, exist_ok=True)
     with connect(path) as conn:
         conn.executescript(SCHEMA + batch_history.SCHEMA)
+        _migrate_sessions(conn)
     return path
+
+
+def _migrate_sessions(conn):
+    """Additive, idempotent upgrade. Never touch existing task payloads or statuses."""
+    conn.execute("BEGIN IMMEDIATE")
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(decision_tasks)")}
+    if "session_id" not in columns:
+        conn.execute("ALTER TABLE decision_tasks ADD COLUMN session_id TEXT REFERENCES decision_sessions(id) ON DELETE RESTRICT")
+    if "turn_index" not in columns:
+        conn.execute("ALTER TABLE decision_tasks ADD COLUMN turn_index INTEGER CHECK(turn_index IS NULL OR (typeof(turn_index)='integer' AND turn_index>=1))")
+    for task in conn.execute("SELECT id,title,created_at,updated_at FROM decision_tasks WHERE session_id IS NULL").fetchall():
+        session_id = uuid4().hex
+        conn.execute("INSERT INTO decision_sessions(id,title,created_at,updated_at) VALUES(?,?,?,?)",
+                     (session_id, task["title"], task["created_at"], task["updated_at"]))
+        conn.execute("UPDATE decision_tasks SET session_id=?,turn_index=1 WHERE id=?", (session_id, task["id"]))
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS decision_task_turn ON decision_tasks(session_id,turn_index)")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS decision_session_pending ON decision_tasks(session_id) WHERE status IN ('running','waiting_input')")
+    conn.execute("CREATE INDEX IF NOT EXISTS decision_session_updated ON decision_sessions(updated_at DESC,id DESC)")
+    # SQLite ADD COLUMN cannot retrofit NOT NULL without a default on populated tables.
+    # Triggers enforce the equivalent for every future insert and disallow reassignment.
+    conn.execute("""CREATE TRIGGER IF NOT EXISTS decision_task_session_required
+        BEFORE INSERT ON decision_tasks WHEN NEW.session_id IS NULL OR NEW.turn_index IS NULL
+        BEGIN SELECT RAISE(ABORT,'任务必须属于会话并有顺序编号'); END""")
+    conn.execute("""CREATE TRIGGER IF NOT EXISTS decision_task_session_immutable
+        BEFORE UPDATE OF session_id,turn_index ON decision_tasks
+        WHEN NEW.session_id IS NOT OLD.session_id OR NEW.turn_index IS NOT OLD.turn_index
+        BEGIN SELECT RAISE(ABORT,'不能修改任务所属会话或顺序'); END""")
 
 
 def table_info(table):

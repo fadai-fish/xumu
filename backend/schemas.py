@@ -247,3 +247,11 @@ class DecisionCreate(DecisionContextInput):
 
 class DecisionReply(DecisionContextInput):
     answer: Text
+
+
+class SessionCreate(BusinessData):
+    title: str | None = Field(default=None, min_length=1, max_length=80)
+
+
+class SessionRename(BusinessData):
+    title: str = Field(min_length=1, max_length=80)

@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
-from . import db, presentation
+from . import db, presentation, sessions
 from .skill_loader import discover_skills, catalog_metadata, LEGACY_NOTICE
 from .schemas import DecisionCreate, DecisionReply, SHANGHAI
 
@@ -17,7 +17,7 @@ BUSINESS_CONTEXT = ("objects", "period", "scenario", "conditions", "temporary_da
 
 
 def _now():
-    return datetime.now(SHANGHAI).isoformat(timespec="seconds")
+    return datetime.now(SHANGHAI).isoformat(timespec="microseconds")
 
 
 def _json(value):
@@ -86,7 +86,7 @@ def task_detail(task_id, path=None):
         view = presentation.restore(context, task["tool_calls"])
     except (ValueError, KeyError, TypeError) as exc:
         view_error = "保存的展示方案无法恢复：" + str(exc)
-    return {key: task[key] for key in ("id", "title", "status", "created_at", "updated_at", "report", "citations", "loaded_skills")} | {
+    return {key: task[key] for key in ("id", "session_id", "turn_index", "title", "status", "created_at", "updated_at", "report", "citations", "loaded_skills")} | {
         "question": context.get("original_question"), "user_inputs": context.get("user_inputs", []),
         "context": {key: context[key] for key in BUSINESS_CONTEXT if key in context},
         "pending_question": context.get("pending_question"), "tool_calls": logs,
@@ -113,7 +113,7 @@ def list_tasks(status=None, q=None, limit=50, offset=0, path=None):
     clause = " WHERE " + " AND ".join(where) if where else ""
     with db.connect(path) as conn:
         total = conn.execute("SELECT COUNT(*) FROM decision_tasks" + clause, params).fetchone()[0]
-        rows = conn.execute("SELECT id,title,status,created_at,updated_at FROM decision_tasks" + clause +
+        rows = conn.execute("SELECT id,session_id,turn_index,title,status,created_at,updated_at FROM decision_tasks" + clause +
                             " ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?", [*params, limit, offset]).fetchall()
     return {"items": [dict(row) for row in rows], "total": total}
 
@@ -129,6 +129,7 @@ def save_execution(task_id, result, path=None):
                      loaded_skills_json=?,tool_calls_json=?,report=?,citations_json=? WHERE id=?""",
                      (result["status"], _now(), _json(result["messages"]), _json(context),
                       _json(result["loaded_skills"]), _json(result["logs"]), report, _json(result["citations"]), task_id))
+        sessions.touch_task(conn, task_id, _now())
 
 
 def _execute(task_id, text, patch, path, options):
@@ -167,28 +168,49 @@ def _execute(task_id, text, patch, path, options):
         with db.connect(path) as conn:
             conn.execute("UPDATE decision_tasks SET status='failed',context_json=?,updated_at=? WHERE id=?",
                          (_json(saved["context"]), _now(), task_id))
+            sessions.touch_task(conn, task_id, _now())
 
     return task_detail(task_id, path)
 
 
-def create_task(payload, path=None, **options):
+def create_task(payload, path=None, *, session_id=None, **options):
     from .agent import _redact
     text, patch = _input(payload)
-    task_id, timestamp = uuid4().hex, _now()
-    context = {"original_question": text, **patch, "skill_snapshot": discover_skills()}
+    task_id = uuid4().hex
+    context = {"original_question": text, **patch, "skill_snapshot": discover_skills(),
+               "execution_owner": sessions.execution_owner()}
     with db.connect(path) as conn:
-        conn.execute("INSERT INTO decision_tasks(id,title,status,created_at,updated_at,context_json) VALUES(?,?,?,?,?,?)",
-                     (task_id, _redact(text[:80]), "running", timestamp, timestamp, _json(context)))
+        conn.execute("BEGIN IMMEDIATE")
+        timestamp = _now()
+        if session_id is None:
+            session_id = sessions.insert_session(conn, timestamp)["id"]
+        session = sessions.require_session(conn, session_id)
+        if conn.execute("SELECT 1 FROM decision_tasks WHERE session_id=? AND status IN ('running','waiting_input')", (session_id,)).fetchone():
+            raise sessions.SessionConflict("会话存在运行中或等待补充的任务，请等待完成或补充当前任务")
+        turn = conn.execute("SELECT COALESCE(MAX(turn_index),0)+1 FROM decision_tasks WHERE session_id=?", (session_id,)).fetchone()[0]
+        conn.execute("""INSERT INTO decision_tasks(id,title,status,created_at,updated_at,context_json,session_id,turn_index)
+                     VALUES(?,?,?,?,?,?,?,?)""",
+                     (task_id, _redact(text[:80]), "running", timestamp, timestamp, _json(context), session_id, turn))
+        if turn == 1 and not session["title_is_manual"]:
+            conn.execute("UPDATE decision_sessions SET title=? WHERE id=?", (_redact(text[:80]), session_id))
+        sessions.touch_task(conn, task_id, timestamp)
+    # Never hold the write transaction while invoking the Agent or callbacks.
     return _execute(task_id, text, patch, path, options)
 
 
 def reply_task(task_id, payload, path=None, **options):
     text, patch = _input(payload, reply=True)
-    task = load_task(task_id, path)
-    if task["status"] != "waiting_input":
-        raise ValueError("仅waiting_input任务可以补充；已完成或失败任务请新建，运行中任务不能重复提交")
-    if task["context"].get("skill_snapshot", {}).get("format") != 1:
-        raise ValueError(LEGACY_NOTICE)
     with db.connect(path) as conn:
-        conn.execute("UPDATE decision_tasks SET status='running',updated_at=? WHERE id=?", (_now(), task_id))
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT status,context_json FROM decision_tasks WHERE id=?", (task_id,)).fetchone()
+        if row is None:
+            raise LookupError("决策任务不存在")
+        if row["status"] != "waiting_input":
+            raise sessions.SessionConflict("仅waiting_input任务可以补充；已完成或失败任务请新建，运行中任务不能重复提交")
+        context = json.loads(row["context_json"])
+        if context.get("skill_snapshot", {}).get("format") != 1:
+            raise ValueError(LEGACY_NOTICE)
+        context["execution_owner"] = sessions.execution_owner()
+        conn.execute("UPDATE decision_tasks SET status='running',updated_at=?,context_json=? WHERE id=?", (_now(), _json(context), task_id))
+        sessions.touch_task(conn, task_id, _now())
     return _execute(task_id, text, patch, path, options)
