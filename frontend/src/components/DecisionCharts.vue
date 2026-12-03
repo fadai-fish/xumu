@@ -16,8 +16,8 @@ function scope(item) {
   const period = p.every(Boolean) && p.length === 2 ? `${p[0]} → ${p[1]}` : item.scope?.temporary ? '用户临时数据' : '范围详见数据来源';
   return [objects, period].filter(Boolean).join(' · ');
 }
-function reveal(ref) {
-  const el = [...document.querySelectorAll('.execution-call[data-result-ref]')].find(el => el.dataset.resultRef === ref);
+function reveal(source) {
+  const el = [...document.querySelectorAll('.execution-call')].find(el => el.dataset.resultRef === source.ref || (source.read_tool_call_id && el.dataset.toolCallId === source.read_tool_call_id));
   if (el) { el.open = true; el.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
 }
 function rows(item) { return item.rows.slice((page.value - 1) * pageSize, page.value * pageSize); }
@@ -31,7 +31,7 @@ function rows(item) { return item.rows.slice((page.value - 1) * pageSize, page.v
         <small>{{ scope(item) }}</small>
         <details class="presentation-sources"><summary>数据来源与限制</summary>
           <p v-for="(note, i) in item.notes" :key="i">{{ note }}</p>
-          <button v-for="s in item.sources" :key="s.ref + s.dataset" type="button" class="source-button" @click="reveal(s.ref)">{{ s.ref }} · {{ s.dataset }} · 查看原始调用</button>
+          <button v-for="s in item.sources" :key="s.ref + s.dataset" type="button" class="source-button" @click="reveal(s)">{{ s.ref }} · {{ s.dataset }} · 查看原始调用</button>
         </details>
       </article>
     </div>
@@ -51,8 +51,8 @@ function rows(item) { return item.rows.slice((page.value - 1) * pageSize, page.v
         <details class="presentation-sources"><summary>查看数据来源及业务限制（{{ item.sources.length }}个来源）</summary>
           <p v-for="(note, i) in item.notes" :key="i">{{ note }}</p>
           <div v-for="s in item.sources" :key="s.ref + s.dataset" class="presentation-source">
-            <strong>{{ s.tool }} · {{ s.dataset }}</strong><p>{{ s.ref }} · {{ s.scope.period?.filter(Boolean).join(' → ') }}</p>
-            <button type="button" class="source-button" @click="reveal(s.ref)">查看原始SQL或专业工具调用</button>
+            <strong>{{ s.tool }} · {{ s.dataset }}</strong><p>{{ s.ref }}<span v-if="s.source_task_id"> · 来源Task {{ s.source_turn_index }}（{{ s.source_task_id }}）</span> · {{ s.scope.period?.filter(Boolean).join(' → ') }}</p>
+            <button type="button" class="source-button" @click="reveal(s)">查看原始SQL或专业工具调用</button>
           </div>
           <details><summary>行级来源引用</summary><pre>{{ JSON.stringify(item.row_sources, null, 2) }}</pre></details>
         </details>

@@ -72,6 +72,7 @@ python -m backend.sql_check
 python -m backend.skill_check
 python -m backend.presentation_check
 python -m backend.session_check
+python -m backend.context_check
 ```
 
 `stage51_check`只读核对当前库中的模拟种子，用户修改过种子会报告差异；增删改验证使用临时库。`init_check`使用自动清理的临时库验证完整命令、真实Embedding检索、重复执行与失败退出码，需要有效的Embedding配置。以上是验收脚本，不是部署初始化入口。
@@ -163,7 +164,7 @@ git archive --format=zip --output=xumu-source.zip HEAD README.md .env.example .g
 
 ## 会话与任务接口（5.6.1）
 
-同一Session可连续创建多个独立Task；只有Agent追问后的补充继续原Task。新Task独立使用10轮、28次工具预算，不注入前序Task消息，不复用其图表来源。当前前端继续使用原Task接口，聊天式会话界面和跨Task上下文尚未接入。
+同一Session可连续创建多个独立Task；只有Agent追问后的补充继续原Task。新Task独立使用10轮、28次工具预算。5.6.2增加下述有界历史问答和显式结果读取，仍不拼接前序Task的原生消息、工具协议或Skill正文。当前前端继续使用原Task接口，聊天式会话界面尚未接入。
 
 已有部署升级时，先停止旧后端并备份SQLite文件，然后使用原命令启动**单worker**后端：
 
@@ -193,3 +194,34 @@ python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 --workers 1
 仅在正式应用启动时检查残留running任务：本阶段会在任务context记录执行主机和PID，确认同机进程已退出才改为failed并保存中断原因，不重跑Agent，已保存结果保留。waiting_input不变。无进程信息的旧版running任务、其他主机任务、存活或被复用的PID、无权限确认的PID均保守保留，并在启动日志提示；管理员需要核实此类历史异常，不能安全推断已退出而强行解锁。
 
 `python -m backend.session_check` 在隔离数据库上使用确定性模型协议替身，验证迁移、连续任务、追问、并发、实际子进程退出恢复、HTTP/SSE及历史恢复；不是实际LLM验收。简洁记录见 [5.6.1验收](docs/验收/5.6.1会话与任务管理验收.md)。
+
+
+## 上下文与历史结果复用（5.6.2）
+
+通过同一 `/api/decision/sessions/{session_id}/tasks` 连续提问，新Task可获得近期有效问答及业务结果索引。默认查看最近5个已结束Task，过滤失败、有限结论及缺少回答的任务；追问与补充按原顺序组织，历史引用编号隔离。历史资料以普通user角色数据提供，不复制历史系统消息、Skill正文、原生tool消息或完整业务结果。当前Task保存独立原生执行消息，恢复时复用已构建的历史快照，不重复追加。
+
+`.env`或环境变量可调整（均为UTF-8字节，不等于精确Token）：
+
+```dotenv
+HISTORY_TASK_WINDOW=5
+HISTORY_TEXT_BYTES=32000
+HISTORY_INDEX_COUNT=24
+HISTORY_INDEX_BYTES=64000
+LLM_REQUEST_MAX_BYTES=512000
+```
+
+历史问答超限从最早Task整块移除；索引优先最近结果。每次真实请求将模型参数、工具定义和消息一并计数，先减少历史问答、再减少索引；当前Task自身超限明确结束，不拆分assistant/tool消息批次、不自动摘要、不重试。可根据实际聊天服务容量调整请求上限，字节上限不是模型Token容量的精确换算。
+
+通用工具 `get_session_result`：
+
+- `{"result_refs":["真实引用"]}`：一次最多6份结果、总响应最多256000字节。
+- `{"task_id":"前序Task编号"}`：读取指定Task的有限索引。
+- `{"offset":5}`：按前序已结束Task每页5个浏览索引，返回next_offset；默认offset=0。
+
+只接受当前Task实际所属Session的前序、完整完成Task内成功且受支持的业务结果。失败/有限结论Task、被后续补充替代的旧轮次结果不开放；超大单个结果需重新查询更小范围。仅浏览索引不会授予展示引用。
+
+读取结果保留原Task、turn_index、工具调用和result_ref，属于历史快照，不代表实时库。读取操作与按需返回内容记录在当前Task轨迹中，服务端记录授权关系；set_result_presentation只能使用本轮已合法读取的历史引用，仍执行原append/join、周期、群体、单位和最多两张图的校验。历史恢复只用保存的配置、读取轨迹和引用关系，不重跑工具或模型。报告中的历史引用编号不可直接复用；读取到的真实标准按当前Task引用目录重新编号。
+
+前端仅补充“读取会话历史结果”工具名称、来源Task说明及定位到读取轨迹的按钮；没有重构会话UI。使用原独立Task创建入口仍会创建不同Session，不具备跨Session记忆。
+
+验证：`python -m backend.context_check`。本阶段不需数据库结构升级、重导数据或重建索引；从5.5直接升级仍须按5.6.1说明迁移。真实三轮及定向验证见 [5.6.2验收](docs/验收/5.6.2上下文与历史结果复用验收.md)。

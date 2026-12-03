@@ -17,6 +17,7 @@ const loads = computed(
 );
 const status = { success: "成功", error: "失败", skipped: "未执行" };
 const names = {
+  get_session_result: "读取会话历史结果",
   set_result_presentation: "设置分析结果展示",
   get_database_schema: "获取数据库Schema",
   execute_readonly_sql: "执行SQL查询",
@@ -69,6 +70,7 @@ const names = {
         :key="call.tool_call_id || index"
         class="execution-call"
         :data-result-ref="call.result_ref"
+        :data-tool-call-id="call.tool_call_id"
       >
         <summary>
           <span class="trace-number">{{ index + 1 }}</span

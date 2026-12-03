@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
-from . import db, presentation, sessions
+from . import db, presentation, sessions, context_builder
 from .skill_loader import discover_skills, catalog_metadata, LEGACY_NOTICE
 from .schemas import DecisionCreate, DecisionReply, SHANGHAI
 
@@ -137,6 +137,7 @@ def _execute(task_id, text, patch, path, options):
     task = load_task(task_id, path)
     context = task["context"]
     context.update(patch)
+    context["task_identity"] = {k:task[k] for k in ("id", "session_id", "turn_index")}
     context.setdefault("user_inputs", []).append({"text": text, "context": patch,
                                                    "tool_call_offset": len(task["tool_calls"])})
     context["pending_question"] = None
@@ -156,10 +157,12 @@ def _execute(task_id, text, patch, path, options):
                      (_json(context), _now(), task_id))
     on_started = options.pop("on_started", None)
     try:
+        if not task["messages"]:
+            context["session_history"] = context_builder.build(task_id, path)
         if on_started:
             on_started(task_detail(task_id, path))
         run_agent(question, path=path, state=state, context=context,
-                  on_save=lambda result: save_execution(task_id, result, path), **options)
+                  on_save=lambda result: save_execution(task_id, result, path), current_task_id=task_id, **options)
     except Exception as exc:
         # Includes failures outside the Agent's normal error handling. Preserve saved results.
         from .agent import _error_message

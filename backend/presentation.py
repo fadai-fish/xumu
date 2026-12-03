@@ -6,6 +6,7 @@ import copy
 import math
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from .presentation_data import adapt, SUPPORTED
+from .context_builder import presentation_logs
 
 Label = Annotated[str, Field(min_length=1, max_length=100, pattern=r'^[^<>\x00-\x1f]+$')]
 Column = Annotated[int, Field(ge=0, le=79)] | Annotated[str, Field(min_length=1,max_length=100)]
@@ -107,6 +108,9 @@ def load_dataset(ref, logs, offset):
     d=available[ref.dataset]
     source={'ref':ref.ref,'dataset':ref.dataset,'tool_call_id':call['tool_call_id'],'tool':call['name'],
             'arguments':call['arguments'],'scope':d['scope']}
+    if call.get('source_task_id'):
+        source.update(source_task_id=call['source_task_id'], source_turn_index=call['source_turn_index'], read_tool_call_id=call['read_tool_call_id'], snapshot=True)
+        d['notes'].append('同会话历史结果快照，未重新查询；来源Task：'+call['source_task_id'])
     d['sources']=[source]
     d['row_sources']=[[{'ref':ref.ref,'dataset':ref.dataset,'row':i}] for i in range(len(d['rows']))]
     return d
@@ -256,7 +260,7 @@ def validate(config,logs,offset=0):
 
 def set_result_presentation(*,items,logs,context):
     config=PresentationConfig(items=items)
-    resolved=validate(config,logs,context.get('presentation_offset',0))
+    resolved=validate(config,presentation_logs(logs,context),context.get('presentation_offset',0))
     context['presentation']={'version':1,'offset':context.get('presentation_offset',0),'config':config.model_dump(exclude_none=True)}
     return {'valid':True,'replaced':True,'items':[{'type':i['type'],'title':i['title'],'sources':i['sources'],'rows':len(i.get('rows',i.get('categories',[None])))} for i in resolved['items']],
             'chart_count':sum(i['type'] in ('bar','line') for i in resolved['items'])}
@@ -266,4 +270,4 @@ def restore(context,logs):
     saved=context.get('presentation')
     if not saved:return None
     if saved.get('version')!=1 or saved.get('offset')!=context.get('presentation_offset',0):raise ValueError('展示方案已失效或版本不支持')
-    return validate(saved['config'],logs,saved['offset'])
+    return validate(saved['config'],presentation_logs(logs,context),saved['offset'])

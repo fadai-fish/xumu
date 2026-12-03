@@ -119,7 +119,8 @@ def main():
             assert internal['context']['runtime']['rounds']==1 and internal['context']['runtime']['tool_call_count']==0
             assert not internal['context'].get('presentation') and not internal['tool_calls']
             assert [m['content'] for m in internal['messages'] if m['role']=='user']==['独立第二问']
-            assert '首问含图表' not in json.dumps(protocol.requests[-1],ensure_ascii=False)
+            assert '首问含图表' in json.dumps(protocol.requests[-1],ensure_ascii=False)  # 5.6.2 bounded historical dialogue only
+            assert '首问含图表' not in json.dumps(internal['messages'],ensure_ascii=False)
             assert [t['turn_index'] for t in sessions.session_detail(empty['id'],path)['tasks']]==[1,2]
             assert sessions.session_detail(empty['id'],path)['title']=='首问含图表'
             for task in (first,second):rejected(lambda:tasks.reply_task(task['id'],{'answer':'不能覆盖'},path),sessions.SessionConflict)
@@ -137,7 +138,7 @@ def main():
             with patch.object(agent,'run_agent',side_effect=AssertionError('no history execution')):
                 restored=sessions.session_detail(empty['id'],path)
                 assert restored['tasks'][0]['presentation']==first['presentation']
-            print('PASS: empty session, two independent Tasks/budgets, no prior prompt injection, preserved report/chart/logs, title ownership, search/order/pagination and read-only history.')
+            print('PASS: empty session, two independent Tasks/budgets, separate native messages with bounded historical context, preserved report/chart/logs, title ownership, search/order/pagination and read-only history.')
 
             waiting=tasks.create_task({'question':'等待补充'},path=path)
             saved=tasks.load_task(waiting['id'],path)
