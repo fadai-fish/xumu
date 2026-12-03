@@ -258,9 +258,12 @@ def create_app(path=None):
 
             def work():
                 try:
-                    options = dict(path=selected_path,
+                    options = dict(path=selected_path, stream=True,
                                    on_started=lambda task: emit("task_started", task),
                                    on_round=lambda record: emit("round", record),
+                                   on_tool_started=lambda record: emit("tool_started", record),
+                                   on_answer_delta=lambda record: emit("answer_delta", record),
+                                   on_answer_reset=lambda record: emit("answer_reset", record),
                                    on_tool=lambda record: emit("tool", tasks.public_tool_record(record)))
                     result = (tasks.reply_task(task_id, payload, **options) if task_id
                               else tasks.create_task(payload, session_id=session_id, **options))

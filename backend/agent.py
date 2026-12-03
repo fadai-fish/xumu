@@ -19,7 +19,7 @@ from dotenv import dotenv_values
 from openai import OpenAI, APIStatusError, APITimeoutError, APIConnectionError
 from pydantic import ConfigDict, Field, ValidationError, create_model
 
-from . import db, tools, text_to_sql, presentation, presentation_data, context_builder
+from . import db, tools, text_to_sql, presentation, presentation_data, context_builder, model_stream
 from .schemas import Day, Domain, Text, Positive, Nonnegative, Percent
 from .skill_loader import discover_skills, catalog_metadata, load_skill, NAME_PATTERN, LEGACY_NOTICE
 
@@ -63,11 +63,10 @@ source统一为{mode,groups:[{datasets:[{ref,dataset}]}],on?}。single是一组�
 解释、重新展示或联合前序结果时，可用get_session_result读取索引中的原始result_ref；无result_refs可按task_id或offset查看有限索引。必须先读取成功才可在展示中引用历史数据，不以此读取操作冒充新的业务计算。
 历史结果是快照，不是实时数据库状态；要求最新、重算、改变对象或范围时须查询新数据，不按问题相似度复用。日末生长端点区间对应的自然日饲喂从起始称重次日开始，到期末日为止，保持工具实际口径。SQL联合缺少明确范围/群体依据时不能强行关联，可重新取得合适的业务结果。
 历史报告的引用编号已隔离，不能把旧[1]当作本Task来源；只有本Task实际返回并编号的来源可引用。失败或有限结论历史不作为已确认事实。
-以下篇幅和四段建议适用于专业决策报告，不限制纯数据查询必要的结果表。
-最终决策报告简明、专业：单领域整篇建议200～400字，跨领域整篇建议400～600字（数字、英文和标点也计入篇幅，不只计算汉字）；这是写作篇幅目标，不省略必要限制和真实引用。
-优先用四个紧凑段落，以“**关键结论**”“**处理建议**”“**异常与可能原因**”“**必要限制**”作为段首。关键结论只写1～2句，随后给出2～3项优先处理建议，让读者先看到结论与行动。其余两段简要交代可能原因及必要限制。
-整篇最多复述3～4个支撑结论的关键数值，不逐项回顾周期对比，不复述档案、工具调用及统计表；无需单独列出所有未评价指标。
-只叙述支撑结论的少量关键数值；指标卡片和图表已展示工具数据，不重复罗列全部指标、长表格、计算公式或计算过程。不写冗长背景、执行流水账、重复总结或单独重复的来源清单；保留论述旁真实知识引用。
+根据用户问题自主决定回答长度及结构，使用自然、直接、专业的中文交流。
+简单查询直接回答结果；复杂分析可使用必要的标题、列表、表格和图表；用户明确要求报告时再组织完整报告。
+不为每个问题强行添加管理建议、原因分析、总结或无关限制说明，不重复罗列全部工具数值及执行过程。
+必须保留影响结论的真实业务条件、数据缺失、统计口径、专业判断限制及论述旁的真实知识引用。
 """
 
 ObjectType = Literal["batch", "house", "pig"]
@@ -235,12 +234,15 @@ def tool_definitions(allowed_tools):
             for name, entry in TOOL_REGISTRY.items() if name in allowed_tools]
 
 
-def _redact(text):
+def _secrets():
     local = dotenv_values(db.PROJECT_ROOT / ".env")
-    for name in ("LLM_API_KEY", "EMBEDDING_API_KEY"):
-        for value in (os.environ.get(name), local.get(name)):
-            if value:
-                text = text.replace(value, "[REDACTED]")
+    return [value for name in ("LLM_API_KEY", "EMBEDDING_API_KEY")
+            for value in (os.environ.get(name), local.get(name)) if value]
+
+
+def _redact(text):
+    for value in _secrets():
+        text = text.replace(value, "[REDACTED]")
     return text
 
 
@@ -256,7 +258,7 @@ def _error_message(exc):
     return _redact(f"{type(exc).__name__}：{exc}")
 
 
-def execute_tool(name, arguments, *, allowed_tools, path=None, loaded_skills=None, skill_snapshot=None, result_logs=None, task_context=None, current_task_id=None):
+def execute_tool(name, arguments, *, allowed_tools, path=None, loaded_skills=None, skill_snapshot=None, result_logs=None, task_context=None, current_task_id=None, on_start=None):
     """Validate a native JSON argument string, then dispatch only an allowed read-only function."""
     record = {"name": name, "arguments": arguments, "status": "error", "result": None}
     try:
@@ -272,10 +274,14 @@ def execute_tool(name, arguments, *, allowed_tools, path=None, loaded_skills=Non
         if name == "set_result_presentation":
             if result_logs is None or task_context is None:
                 raise ValueError("展示工具需要当前任务的执行记录和上下文")
+            if on_start:
+                on_start()
             result = entry["function"](**validated.model_dump(), logs=result_logs, context=task_context)
         elif name == "get_session_result":
             if current_task_id is None or result_logs is None or task_context is None:
                 raise ValueError("历史读取需要服务端当前任务身份")
+            if on_start:
+                on_start()
             result = entry["function"](**validated.model_dump(), current_task_id=current_task_id, path=path)
             identity = context_builder.binding(current_task_id, path)
             task_context["task_identity"] = identity
@@ -285,12 +291,18 @@ def execute_tool(name, arguments, *, allowed_tools, path=None, loaded_skills=Non
         elif name == "load_skill":
             if loaded_skills is None or skill_snapshot is None:
                 raise ValueError("load_skill需要当前任务的加载状态和目录快照")
+            if on_start:
+                on_start()
             result = entry["function"](**validated.model_dump(), loaded_skills=loaded_skills, snapshot=skill_snapshot)
         elif name == "ask_user":
+            if on_start:
+                on_start()
             result = entry["function"](**validated.model_dump())
         else:
             if not db.database_path(path).is_file():
                 raise ValueError("数据库不存在，请先初始化；Agent不会创建数据库")
+            if on_start:
+                on_start()
             result = entry["function"](**validated.model_dump(), path=path)
         # Fail visibly rather than returning non-JSON values or non-finite numbers to the model.
         json.dumps(result, ensure_ascii=False, allow_nan=False)
@@ -363,7 +375,8 @@ def saved_tool_permissions(state):
 
 
 def run_agent(question, *, path=None, allowed_tools=None, max_rounds=10, max_tool_calls=28,
-              timeout=90, on_tool=None, on_round=None, state=None, context=None, on_save=None, current_task_id=None):
+              timeout=90, on_tool=None, on_round=None, state=None, context=None, on_save=None, current_task_id=None,
+              stream=False, on_tool_started=None, on_answer_delta=None, on_answer_reset=None):
     """Use the same loop for a new task or continuation; persist only closed message batches."""
     state = copy.deepcopy(state or {})
     messages = state.get("messages") or [{"role": "system", "content": SYSTEM_PROMPT}]
@@ -383,8 +396,23 @@ def run_agent(question, *, path=None, allowed_tools=None, max_rounds=10, max_too
     initial_rounds, initial_calls = rounds, tool_count
     server_allowed = saved_tool_permissions(state)
     final_attempted = False
+    provisional = False
+
+    def answer_delta(text):
+        nonlocal provisional
+        provisional = True
+        if on_answer_delta:
+            on_answer_delta({"task_id": current_task_id, "round": rounds, "text": text})
+
+    def reset_answer(reason):
+        nonlocal provisional
+        if provisional and on_answer_reset:
+            on_answer_reset({"task_id": current_task_id, "round": rounds, "reason": reason})
+        provisional = False
 
     def finish(status, answer=None, error=None):
+        if status == "failed":
+            reset_answer("failed")
         cited = citation_numbers(answer or "")
         result = {"status": status, "answer": answer, "error": error, "rounds": rounds,
                 "tool_call_count": tool_count, "messages": messages, "logs": logs,
@@ -439,8 +467,11 @@ def run_agent(question, *, path=None, allowed_tools=None, max_rounds=10, max_too
                     request["tool_choice"] = "none"
                 elif definitions:
                     request.update(tools=definitions, tool_choice="auto")
+                if stream:
+                    request["stream"] = True
                 request, context["request_context_usage"] = context_builder.model_request(request, context.get("session_history"))
-                response = client.chat.completions.create(**request)
+                response = (model_stream.receive(client, request, on_text=answer_delta, secrets=_secrets())
+                            if stream else client.chat.completions.create(**request))
                 if not response.choices:
                     raise ValueError("模型未返回choices，无法继续")
                 choice = response.choices[0]
@@ -449,6 +480,7 @@ def run_agent(question, *, path=None, allowed_tools=None, max_rounds=10, max_too
                 message = choice.message
                 calls = message.tool_calls or []
                 if calls:
+                    reset_answer("tool_calls")
                     ids = [call.id for call in calls]
                     if len(set(ids)) != len(ids) or any(not call.id or call.type != "function" or not call.function.name for call in calls):
                         raise ValueError("模型返回无效或重复的原生tool_call_id/type/name")
@@ -465,7 +497,9 @@ def run_agent(question, *, path=None, allowed_tools=None, max_rounds=10, max_too
                                       "status": "skipped", "result": {"error": "工具调用次数达到上限，此调用未执行"}}
                         else:
                             tool_count += 1
-                            record = execute_tool(call.function.name, call.function.arguments, allowed_tools=allowed, path=path, loaded_skills=loaded_skills, skill_snapshot=skill_snapshot, result_logs=logs, task_context=context, current_task_id=current_task_id)
+                            record = execute_tool(call.function.name, call.function.arguments, allowed_tools=allowed, path=path, loaded_skills=loaded_skills, skill_snapshot=skill_snapshot, result_logs=logs, task_context=context, current_task_id=current_task_id,
+                                                  on_start=(lambda: on_tool_started({"task_id": current_task_id, "round": rounds,
+                                                            "tool_call_id": call.id, "name": call.function.name})) if on_tool_started else None)
                         if record["status"] == "success":
                             number_sources(record["result"], catalog)
                             if call.function.name not in GENERAL_TOOLS:
@@ -475,7 +509,7 @@ def run_agent(question, *, path=None, allowed_tools=None, max_rounds=10, max_too
                                 waiting = True
                             elif call.function.name == "analyze_temporary_nutrition":
                                 context["temporary_data"] = record["arguments"]
-                        record.update(round=rounds, tool_call_id=call.id, loaded_skills=sorted(loaded_skills), available_tools=sorted(allowed))
+                        record.update(task_id=current_task_id, round=rounds, tool_call_id=call.id, loaded_skills=sorted(loaded_skills), available_tools=sorted(allowed))
                         response_value = record["result"]
                         if record["status"] == "success" and record["name"] in presentation_data.SUPPORTED:
                             record["result_ref"] = f"r_{context['result_namespace']}_{len(logs)+1}"

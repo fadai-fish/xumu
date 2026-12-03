@@ -225,3 +225,24 @@ LLM_REQUEST_MAX_BYTES=512000
 前端仅补充“读取会话历史结果”工具名称、来源Task说明及定位到读取轨迹的按钮；没有重构会话UI。使用原独立Task创建入口仍会创建不同Session，不具备跨Session记忆。
 
 验证：`python -m backend.context_check`。本阶段不需数据库结构升级、重导数据或重建索引；从5.5直接升级仍须按5.6.1说明迁移。真实三轮及定向验证见 [5.6.2验收](docs/验收/5.6.2上下文与历史结果复用验收.md)。
+
+
+## Agent流式输出（5.6.3）
+
+已有创建Task、Session下创建Task及补充回答的 `/stream` 接口启用 OpenAI兼容 `stream=True`。无需新配置或数据库迁移；服务端模型须支持流式 Chat Completions 和 Function Calling。普通JSON接口及CLI仍用非流式响应，两种方式进入同一个Agent执行循环。流式失败明确结束，不自动降级重发用户任务。
+
+保留 `task_started`、`round`、`tool`、`completed`、`waiting_input`、`failed` 事件及原字段，新增：
+
+| SSE事件 | data示例 | 含义 |
+| --- | --- | --- |
+| `tool_started` | `{"task_id":"…","round":1,"tool_call_id":"call_…","name":"find_objects"}` | 权限、参数及执行前提校验通过，开始实际调用；跳过或未授权的调用不会发送 |
+| `answer_delta` | `{"task_id":"…","round":2,"text":"当前存栏"}` | 模型实际文字分片，全部属于暂定回答；没有隐藏推理内容 |
+| `answer_reset` | `{"task_id":"…","round":2,"reason":"tool_calls"}` | 撤销该模型轮次的暂定文字；`reason`为`tool_calls`或`failed`，仅已发布文字时发送 |
+
+`tool`完成事件增加 `task_id`，可用 `(task_id, round, tool_call_id)` 关联开始与完成。多个工具参数按原生index完整拼接，正常收完模型响应后才进入原有校验和执行。中断、截断或缺少结束原因不执行缓冲中的调用。密钥跨文字分片时先缓冲并脱敏，再发送。
+
+消费端按Task及round维护临时文字，收到reset时清除；**仅以终止事件中的已持久化task_detail为准**，不要将临时文字直接保存为最终报告。工具上限说明等服务端补充内容以最终report为准。浏览器断开后仍由原后台线程执行并保存，不自动重提任务；增量事件不单独持久化，历史恢复读取已保存结果。
+
+现有前端忽略新增事件，仍在任务完成后显示完整回答；本阶段不实现聊天布局或逐字渲染。网关可能聚合分片，事件到达速度取决于实际服务。新Task按问题需要自然回答，不再默认规定字数或四段式报告；已存在Task恢复时保留原系统消息及Skill快照。
+
+定向检查：`python -m backend.stream_check`（隔离数据库、确定性流式协议替身，不调用真实模型）。验收见 [5.6.3验收](docs/验收/5.6.3Agent流式输出与回答优化验收.md)。

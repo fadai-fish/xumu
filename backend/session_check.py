@@ -60,6 +60,12 @@ class Protocol:
                     'source':{'mode':'single','groups':[{'datasets':[{'ref':outputs[-1]['result_ref'],'dataset':'rows'}]}]},'column':1,'row':0}]})]
         message = NS(content=None if calls else '确定性协议回答：'+question,
                      tool_calls=[NS(id=f'protocol-{serial}-{i}',type='function',function=NS(name=n,arguments=json.dumps(a))) for i,(n,a) in enumerate(calls)] if calls else None)
+        if kwargs.get('stream'):
+            fragments = [NS(index=i, id=c.id, type=c.type, function=c.function)
+                         for i, c in enumerate(message.tool_calls or [])]
+            return iter([NS(choices=[NS(index=0, finish_reason=None,
+                         delta=NS(content=message.content, tool_calls=fragments))]),
+                         NS(choices=[NS(index=0, finish_reason='tool_calls' if calls else 'stop', delta=NS())])])
         return NS(choices=[NS(finish_reason='tool_calls' if calls else 'stop',message=message)])
 
 
