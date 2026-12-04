@@ -11,7 +11,7 @@ const props = defineProps({ selectedSession: Object, active: { type: Boolean, de
 const emit = defineEmits(['busy', 'session-updated']);
 const session = ref(null), tasks = ref([]), question = ref(''), objects = ref([]), groups = ref([]), attachments = ref([]), scenario = ref(null);
 const busy = ref(false), fetching = ref(false), error = ref(''), uncertain = ref(false), objectError = ref(''), loading = ref(false);
-const voicePhase = ref('idle'), voiceKey = ref(''), playingKey = ref(''), activeTaskId = ref(null), partial = ref(null), messages = ref(null);
+const voicePhase = ref('idle'), voiceKey = ref(''), playingKey = ref(''), activeTaskId = ref(null), runningTaskId = ref(null), partial = ref(null), messages = ref(null);
 const voiceBusy = computed(() => ['preparing','listening','stopping','recognizing'].includes(voicePhase.value));
 const blockedTask = computed(() => tasks.value.find(t => ['running','waiting_input'].includes(t.status)));
 const inputDisabled = computed(() => busy.value || fetching.value || voiceBusy.value || !!blockedTask.value || uncertain.value);
@@ -43,11 +43,11 @@ function humanState(turn) {
 const welcomeState = computed(() => ['listening','recognizing'].includes(voicePhase.value) ? voicePhase.value : busy.value ? 'thinking' : 'idle');
 let controller, loadController, viewRequest = 0, requestGeneration = 0, stickBottom = true;
 watch(() => busy.value || fetching.value || voiceBusy.value, value => emit('busy', value), { flush: 'sync' });
-watch(() => props.active, active => { if (!active) { stopSpeech(); if (busy.value) controller?.abort(); } });
+watch(() => props.active, active => { if (!active) stopSpeech(); });
 function onScroll() { const el = messages.value; if (el) stickBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 100; }
 async function follow(force = false) { await nextTick(); if (messages.value && (force || stickBottom)) messages.value.scrollTop = messages.value.scrollHeight; }
 async function loadSession(id, force = false) {
-  if (busy.value || voiceBusy.value || (!force && session.value?.id === id)) return;
+  if (voiceBusy.value || (!force && session.value?.id === id)) return;
   const request = ++viewRequest;
   loadController?.abort(); loadController = new AbortController();
   stopSpeech(); voicePhase.value = 'idle'; voiceKey.value = ''; partial.value = null; activeTaskId.value = null;
@@ -58,7 +58,13 @@ async function loadSession(id, force = false) {
   if (session.value?.id !== id) { tasks.value = []; session.value = null; }
   try {
     const result = await api(`/decision/sessions/${encodeURIComponent(id)}`, { signal: loadController.signal });
-    if (request === viewRequest) { session.value = result; tasks.value = result.tasks; stickBottom = true; follow(true); }
+    if (request === viewRequest) {
+      session.value = result; tasks.value = result.tasks;
+      // A task can keep streaming in the background while another session is displayed.
+      // Restore its id on return so later SSE events keep applying instead of being skipped.
+      activeTaskId.value = result.tasks.some(t => t.id === runningTaskId.value) ? runningTaskId.value : null;
+      stickBottom = true; follow(true);
+    }
   } catch (e) { if (request === viewRequest && e.name !== 'AbortError') { error.value = e.message; uncertain.value = true; } }
   finally { if (request === viewRequest) fetching.value = false; }
 }
@@ -91,21 +97,23 @@ async function submit(replyData = null) {
   voicePhase.value = 'idle'; activeTaskId.value = isReply ? replyData.taskId : null;
   busy.value = true; error.value = ''; partial.value = null;
   const generation = ++requestGeneration;
-  let requestSent = false, terminal = null;
+  let requestSent = false, terminal = null, runningSessionId = null;
   try {
     const files = await readAttachments(isReply ? replyData.files : attachments.value);
     const payload = isReply ? { answer: text } : { question: text, objects: objects.value.map(v => { const [object_type, identifier] = v.split(':'); return { object_type, identifier }; }), ...(scenario.value ? { scenario: scenario.value } : {}) };
     if (files.length) payload.attachments = files;
     if (!session.value) { session.value = await api('/decision/sessions', { method: 'POST', body: {} }); notifySession(); }
     const sessionId = session.value.id;
+    runningSessionId = sessionId;
     activeTaskId.value = isReply ? replyData.taskId : null;
+    runningTaskId.value = activeTaskId.value;
     const path = isReply ? `/decision/tasks/${encodeURIComponent(replyData.taskId)}/reply/stream` : `/decision/sessions/${encodeURIComponent(sessionId)}/tasks/stream`;
     controller = new AbortController(); requestSent = true; stickBottom = true;
     await streamDecision(path, payload, (event, data) => {
       if (generation !== requestGeneration || session.value?.id !== sessionId || terminal) return;
       if (event === 'task_started') {
         if (data.session_id !== sessionId || (isReply && data.id !== replyData.taskId)) return;
-        activeTaskId.value = data.id; upsert(data);
+        activeTaskId.value = data.id; runningTaskId.value = data.id; upsert(data);
         if (!session.value.title_is_manual && session.value.title === '新会话') session.value.title = data.title;
         if (!isReply) { question.value = ''; attachments.value = []; objects.value = []; scenario.value = null; }
         notifySession(); follow(true);
@@ -138,7 +146,10 @@ async function submit(replyData = null) {
     error.value = e.message || '会话连接中断。';
     if (requestSent) { uncertain.value = true; partial.value = null; error.value += ' 请刷新会话查看后端保存状态，不会自动重发问题。'; }
   } finally {
-    controller = null; busy.value = false;
+    controller = null; busy.value = false; runningTaskId.value = null;
+    // The task may have finished while another session or page was displayed. Refresh once
+    // so the saved final state replaces the snapshot read during the switch.
+    if (!terminal && runningSessionId && session.value?.id === runningSessionId) loadSession(runningSessionId, true);
     if (terminal && !uncertain.value && !error.value && autoSpeech.value && props.active && !document.hidden && ['waiting_input','completed'].includes(terminal.status)) play(taskTurns(terminal).at(-1), terminal, true);
     follow();
   }

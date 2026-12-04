@@ -7,12 +7,12 @@ from threading import Thread, Event
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import Body, FastAPI, File, Form, Query, UploadFile
+from fastapi import Body, Depends, FastAPI, File, Form, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import ValidationError
 
-from . import db, knowledge, standards, tasks, speech, sessions
+from . import db, guard, knowledge, standards, tasks, speech, sessions
 from .init_data import CsvImportError, csv_template, import_csv
 from .schemas import Domain, KnowledgeSearch, ReferenceStandard, StandardQuery, DecisionCreate, DecisionReply, SessionCreate, SessionRename
 
@@ -36,6 +36,7 @@ def create_app(path=None):
         version="1.0",
         description="养殖数据、畜牧知识、专业标准及智能决策任务管理，支持数字人文字与语音交互及实际任务状态展示。预置养殖数据为模拟数据，业务截止日2026-08-15。",
         lifespan=lifespan,
+        dependencies=[Depends(guard.check_access)],
     )
 
     @app.exception_handler(speech.SpeechError)

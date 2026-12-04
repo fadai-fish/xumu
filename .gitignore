@@ -13,3 +13,6 @@ __pycache__/
 *.sqlite3-shm
 
 *.server.lock
+
+# 部署脚本与服务器配置仅本地使用，不进远程仓库
+deploy/

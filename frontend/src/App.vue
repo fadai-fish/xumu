@@ -10,7 +10,7 @@ const page = ref("decision"), history = ref([]), historyError = ref(""), history
 const nav = [{ key: "decision", title: "智能决策", icon: "◈" }, { key: "farm", title: "养殖数据管理", icon: "▤" }, { key: "knowledge", title: "畜牧知识管理", icon: "▧" }];
 let historyRequest = 0, searchTimer;
 function selectSession(session) {
-  if (decisionBusy.value || managing.value) return;
+  if (managing.value) return;
   selectedSession.value = session;
   page.value = "decision";
   remember(session?.id);
@@ -33,7 +33,7 @@ function sessionUpdated(session) {
   remember(session.id); loadHistory();
 }
 async function newSession() {
-  if (decisionBusy.value || managing.value) return;
+  if (managing.value) return;
   managing.value = true; historyError.value = "";
   try {
     const session = await api("/decision/sessions", { method: "POST", body: {} });
@@ -69,15 +69,15 @@ onBeforeUnmount(() => { historyRequest++; clearTimeout(searchTimer); });
 <template>
   <header class="app-header"><div class="brand-mark">禾</div><strong>大模型驱动的生猪养殖数字人交互式辅助决策系统 <span class="version">V1.0</span></strong><span class="demo-badge">模拟数据</span><span class="business-date">业务截止日 2026-08-15</span></header>
   <aside class="sidebar">
-    <el-button class="new-decision" :disabled="decisionBusy || managing" type="primary" @click="newSession">＋ 新建会话</el-button>
-    <nav><button v-for="n in nav" :key="n.key" :disabled="decisionBusy || managing" :class="{ active: page === n.key }" @click="page = n.key"><span>{{ n.icon }}</span>{{ n.title }}</button></nav>
+    <el-button class="new-decision" :disabled="managing" type="primary" @click="newSession">＋ 新建会话</el-button>
+    <nav><button v-for="n in nav" :key="n.key" :disabled="managing" :class="{ active: page === n.key }" @click="page = n.key"><span>{{ n.icon }}</span>{{ n.title }}</button></nav>
     <div class="history-heading"><span>历史会话</span><el-button link :loading="historyLoading" @click="loadHistory()">刷新</el-button></div>
     <el-input v-model="query" aria-label="搜索历史会话" placeholder="搜索会话标题" clearable @input="search" />
     <p v-if="historyError" class="sidebar-error" role="alert">{{ historyError }}</p>
     <div v-if="!history.length && !historyLoading" class="history-empty">{{ query ? '没有匹配的会话' : '暂无历史会话' }}</div>
     <div class="session-history">
       <div v-for="session in history" :key="session.id" class="session-row" :class="{ selected: selectedSession?.id === session.id }">
-        <button class="session-select" :title="session.title" :disabled="decisionBusy || managing" @click="selectSession(session)"><span>{{ session.title }}</span><small>{{ session.updated_at?.slice(0,16).replace('T',' ') }}</small></button>
+        <button class="session-select" :title="session.title" :disabled="managing" @click="selectSession(session)"><span>{{ session.title }}</span><small>{{ session.updated_at?.slice(0,16).replace('T',' ') }}</small></button>
         <el-dropdown trigger="click" :disabled="decisionBusy || managing" @command="command => command === 'rename' ? rename(session) : remove(session)">
           <button class="session-menu" :aria-label="`管理会话：${session.title}`" :disabled="decisionBusy || managing">···</button>
           <template #dropdown><el-dropdown-menu><el-dropdown-item command="rename">重命名</el-dropdown-item><el-dropdown-item command="delete">删除会话</el-dropdown-item></el-dropdown-menu></template>
