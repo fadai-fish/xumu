@@ -23,14 +23,3 @@ export function taskTurns(task) {
     };
   });
 }
-
-export async function readAttachments(files) {
-  return Promise.all(files.map(async file => {
-    if (!/\.(csv|txt)$/i.test(file.name)) throw new Error('临时附件仅支持CSV和TXT。');
-    if (file.size > 200000) throw new Error(`${file.name} 超过200KB，请缩小附件。`);
-    let content;
-    try { content = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()); }
-    catch { throw new Error(`${file.name} 须使用UTF-8编码。`); }
-    return { filename: file.name, content };
-  }));
-}

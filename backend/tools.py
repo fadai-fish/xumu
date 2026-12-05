@@ -11,11 +11,8 @@ import math
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
-from pydantic import Field
-
 from . import db
 from .knowledge import search_knowledge  # Reuse the real retrieval function unchanged.
-from .schemas import BusinessData, Percent, Positive, Nonnegative
 from .standards import query_reference_standards
 
 
@@ -146,27 +143,6 @@ def analyze_nutrition(batch_id, start, end, conditions=None, path=None):
     }
     result["limitations"].append("标准匹配使用分析期末有效体重和完整覆盖周期的历史阶段；单日与档案日期一致时可采用当日档案阶段。缺少依据时不推断，期末体重仅代表该时点。")
     return result
-
-
-class TemporaryNutrition(BusinessData):
-    weight_kg: Positive | None = None
-    stage: str | None = Field(default=None, min_length=1)
-    feed_kg_per_head_day: Nonnegative | None = None
-    crude_protein_pct: Percent | None = None
-    total_lysine_pct: Percent | None = None
-    digestible_energy_mj_kg: Positive | None = None
-
-
-def analyze_temporary_nutrition(weight_kg=None, stage=None, feed_kg_per_head_day=None,
-                                crude_protein_pct=None, total_lysine_pct=None,
-                                digestible_energy_mj_kg=None, conditions=None, path=None):
-    """One supplied daily ration, using kg, percent (13 means 13%), and MJ/kg. No writes."""
-    row = TemporaryNutrition(weight_kg=weight_kg, stage=stage, feed_kg_per_head_day=feed_kg_per_head_day,
-                             crude_protein_pct=crude_protein_pct, total_lysine_pct=total_lysine_pct,
-                             digestible_energy_mj_kg=digestible_energy_mj_kg).model_dump()
-    weight, stage = row.pop("weight_kg"), row.pop("stage")
-    return {"temporary": True, "weight_kg": weight, "stage": stage,
-            **_nutrition([row], weight, stage, conditions, path)}
 
 
 def analyze_environment(start, end, *, house_id=None, batch_id=None, stage=None,
@@ -352,7 +328,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     # CLI dispatch only; no Function Calling registry or dynamic tool loading.
     commands = {function.__name__: function for function in (find_objects, get_object_details, analyze_nutrition,
-                analyze_temporary_nutrition, analyze_environment, compare_reproduction, analyze_growth,
+                analyze_environment, compare_reproduction, analyze_growth,
                 compare_growth_periods, estimate_market_days)}
     parser.add_argument("command", choices=[*commands, "demo"])
     parser.add_argument("parameters", help='JSON参数，例如 {"target_weight_kg":110}')

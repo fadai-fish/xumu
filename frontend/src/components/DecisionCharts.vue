@@ -13,7 +13,7 @@ function scope(item) {
   const c = item.row_context;
   const objects = c ? [c.batch_id, c.house_id, c.pig_id].filter(Boolean).join(' · ') : '';
   const p = item.scope?.period || [];
-  const period = p.every(Boolean) && p.length === 2 ? `${p[0]} → ${p[1]}` : item.scope?.temporary ? '用户临时数据' : '范围详见数据来源';
+  const period = p.every(Boolean) && p.length === 2 ? `${p[0]} → ${p[1]}` : item.scope?.temporary ? '历史临时数据（已停用）' : '范围详见数据来源';
   return [objects, period].filter(Boolean).join(' · ');
 }
 const emit = defineEmits(['source']);

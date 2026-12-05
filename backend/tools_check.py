@@ -71,14 +71,8 @@ def main():
         assert n["comparisons"]["total_lysine_pct"]["reference"]["status"] == "no_match"
         empty = tools.analyze_nutrition("PG-002", "2026-08-15", "2026-08-15", path=path)
         assert empty["record_count"] == 0 and "feed_kg_per_head_day" in empty["missing_information"]
-        t = tools.analyze_temporary_nutrition(90, "fattening", 2.5, 13, path=path)
-        assert t["metrics"]["crude_protein_g_head_day"]["mean"] == 325
-        assert t["comparisons"]["crude_protein_pct"]["reference"]["status"] == "no_match"
-        t = tools.analyze_temporary_nutrition(40, "growing", 1.8, 16, .8, path=path)
-        assert t["metrics"]["crude_protein_g_head_day"]["mean"] == 288
-        assert math.isclose(t["metrics"]["total_lysine_g_head_day"]["mean"], 14.4)
         assert not db.get_feeding_records("PG-002", path=path)
-        print("PASS: object queries, historical residence, required environmental conditions and temporary nutrition")
+        print("PASS: object queries, historical residence, required environmental conditions")
 
         # Vary both intake and concentration to detect an incorrect product-of-means calculation.
         db.update_row("feeding_records", "F008", {"crude_protein_pct": 20, "digestible_energy_mj_kg": 13.02}, path)
@@ -104,8 +98,7 @@ def main():
         assert tools.estimate_market_days("PG-001", "2026-08-08", "2026-08-15", 60, path=path)["estimated_days"] == 0
         zero_days = tools.analyze_growth("PG-001", "2026-08-08", "2026-08-08", path=path)
         assert zero_days["adg_kg_head_day"] is None and zero_days["feed_gain_ratio"] is None
-        for invoke in (lambda: tools.analyze_temporary_nutrition(feed_kg_per_head_day=-1, path=path),
-                       lambda: tools.analyze_growth("PG-001", "2026-08-15", "2026-08-01", path=path),
+        for invoke in (lambda: tools.analyze_growth("PG-001", "2026-08-15", "2026-08-01", path=path),
                        lambda: tools.analyze_nutrition("UNKNOWN", "2026-08-09", "2026-08-15", path=path)):
             try:
                 invoke()

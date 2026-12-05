@@ -227,18 +227,11 @@ class DecisionPeriod(BusinessData):
         return self
 
 
-class TemporaryAttachment(BusinessData):
-    filename: Text
-    content: str = Field(min_length=1, max_length=200000, description="UTF-8 TXT或CSV的实际文本内容")
-
-
 class DecisionContextInput(BusinessData):
     objects: list[DecisionObject] = Field(default_factory=list)
     period: DecisionPeriod | None = None
     scenario: Domain | None = None
     conditions: str | None = None
-    temporary_data: dict = Field(default_factory=dict)
-    attachments: list[TemporaryAttachment] = Field(default_factory=list)
 
 
 class DecisionCreate(DecisionContextInput):

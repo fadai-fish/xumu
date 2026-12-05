@@ -4,12 +4,12 @@ import { api, streamDecision } from '../api';
 import DigitalHuman from '../components/DigitalHuman.vue';
 import VoiceInput from '../components/VoiceInput.vue';
 import ChatTurn from '../components/ChatTurn.vue';
-import { taskTurns, readAttachments } from '../components/chatMessages';
+import { taskTurns } from '../components/chatMessages';
 import { taskSpeech } from '../components/speechText';
 import { useSpeechPlayback } from '../composables/useSpeechPlayback';
 const props = defineProps({ selectedSession: Object, active: { type: Boolean, default: true } });
 const emit = defineEmits(['busy', 'session-updated']);
-const session = ref(null), tasks = ref([]), question = ref(''), objects = ref([]), groups = ref([]), attachments = ref([]), scenario = ref(null);
+const session = ref(null), tasks = ref([]), question = ref(''), objects = ref([]), groups = ref([]), scenario = ref(null);
 const busy = ref(false), fetching = ref(false), error = ref(''), uncertain = ref(false), objectError = ref(''), loading = ref(false);
 const voicePhase = ref('idle'), voiceKey = ref(''), playingKey = ref(''), activeTaskId = ref(null), runningTaskId = ref(null), partial = ref(null), messages = ref(null);
 const voiceBusy = computed(() => ['preparing','listening','stopping','recognizing'].includes(voicePhase.value));
@@ -51,7 +51,7 @@ async function loadSession(id, force = false) {
   const request = ++viewRequest;
   loadController?.abort(); loadController = new AbortController();
   stopSpeech(); voicePhase.value = 'idle'; voiceKey.value = ''; partial.value = null; activeTaskId.value = null;
-  error.value = ''; uncertain.value = false; question.value = ''; attachments.value = []; objects.value = []; scenario.value = null;
+  error.value = ''; uncertain.value = false; question.value = ''; objects.value = []; scenario.value = null;
   if (!id) { session.value = null; tasks.value = []; fetching.value = false; return; }
   fetching.value = true;
   // Never show the previous session's messages under a newly selected title.
@@ -84,7 +84,6 @@ async function loadObjects() {
   } catch (e) { objectError.value = e.message; } finally { loading.value = false; }
 }
 function chooseScene(s, index) { question.value = s.example; scenario.value = ['nutrition','environment','breeding','production'][index]; }
-function chooseFiles(event) { attachments.value = Array.from(event.target.files || []); event.target.value = ''; }
 function upsert(data) { const index = tasks.value.findIndex(t => t.id === data.id); if (index < 0) tasks.value.push(data); else tasks.value[index] = data; }
 function notifySession() { if (session.value) emit('session-updated', { id: session.value.id, title: session.value.title }); }
 async function submit(replyData = null) {
@@ -99,9 +98,7 @@ async function submit(replyData = null) {
   const generation = ++requestGeneration;
   let requestSent = false, terminal = null, runningSessionId = null;
   try {
-    const files = await readAttachments(isReply ? replyData.files : attachments.value);
     const payload = isReply ? { answer: text } : { question: text, objects: objects.value.map(v => { const [object_type, identifier] = v.split(':'); return { object_type, identifier }; }), ...(scenario.value ? { scenario: scenario.value } : {}) };
-    if (files.length) payload.attachments = files;
     if (!session.value) { session.value = await api('/decision/sessions', { method: 'POST', body: {} }); notifySession(); }
     const sessionId = session.value.id;
     runningSessionId = sessionId;
@@ -115,7 +112,7 @@ async function submit(replyData = null) {
         if (data.session_id !== sessionId || (isReply && data.id !== replyData.taskId)) return;
         activeTaskId.value = data.id; runningTaskId.value = data.id; upsert(data);
         if (!session.value.title_is_manual && session.value.title === '新会话') session.value.title = data.title;
-        if (!isReply) { question.value = ''; attachments.value = []; objects.value = []; scenario.value = null; }
+        if (!isReply) { question.value = ''; objects.value = []; scenario.value = null; }
         notifySession(); follow(true);
       } else if (['completed','waiting_input','failed'].includes(event)) {
         if (data.id && data.id === activeTaskId.value && data.session_id === sessionId) {
@@ -228,14 +225,12 @@ const scenes = [
         <el-input v-model="question" type="textarea" :autosize="{ minRows: 2, maxRows: 5 }" resize="none" :disabled="inputDisabled" aria-label="养殖问题" placeholder="输入养殖问题，或继续询问本次会话…" />
         <div class="chat-input-tools">
           <VoiceInput :key="session?.id || 'draft'" :active="active" :disabled="busy || fetching || !!blockedTask || uncertain" @before-start="voiceStart('composer')" @state-change="voiceState($event, 'composer')" @transcript="appendTranscript" />
-          <label class="file-button">＋ 附件<input type="file" multiple accept=".csv,.txt" class="hidden" aria-label="临时数据附件" :disabled="inputDisabled" @change="chooseFiles" /></label>
           <details class="object-picker"><summary>关联对象{{ objects.length ? `（${objects.length}）` : '' }}</summary><el-select v-model="objects" multiple collapse-tags filterable :disabled="inputDisabled" :loading="loading" aria-label="关联养殖对象" placeholder="选择猪群、猪舍或种猪"><el-option-group v-for="g in groups" :key="g.label" :label="g.label"><el-option v-for="o in g.items" :key="o.value" :value="o.value" :label="o.label" /></el-option-group></el-select></details>
           <el-button class="chat-send" type="primary" :loading="busy" :disabled="inputDisabled || !question.trim()" @click="submit()">发送</el-button>
         </div>
-        <div v-for="(file,i) in attachments" :key="i" class="attachment">{{ file.name }}<el-button link :disabled="inputDisabled" @click="attachments.splice(i,1)">移除</el-button></div>
         <p v-if="objectError" class="voice-error small">{{ objectError }} <el-button link @click="loadObjects">重新加载对象</el-button></p>
       </div>
-      <p class="composer-footnote">临时附件仅用于分析，不写入业务档案。语音识别后请确认文字再发送。</p>
+      <p class="composer-footnote">语音识别后请确认文字再发送。</p>
     </footer>
   </div>
 </template>

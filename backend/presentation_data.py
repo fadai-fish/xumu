@@ -1,6 +1,7 @@
 """Deterministic adapters for saved results. No chart choices, queries or calculations."""
 import math
 
+# Includes retired nutrition results only to restore already saved charts; not an execution registry.
 SUPPORTED = frozenset({'execute_readonly_sql', 'analyze_nutrition', 'analyze_temporary_nutrition',
     'analyze_environment', 'compare_reproduction', 'analyze_growth', 'compare_growth_periods', 'estimate_market_days'})
 NUTRIENTS = {

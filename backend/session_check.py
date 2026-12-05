@@ -110,6 +110,10 @@ def main():
         path=folder/'app.sqlite3';initialize_demo(path)
         denied=agent.execute_tool('execute_readonly_sql',json.dumps({'sql':'SELECT * FROM decision_sessions'}),allowed_tools=agent.TOOL_REGISTRY,path=path)
         assert denied['status']=='error'
+        # Removed input fields must be rejected before creating or resuming a Task.
+        for key, value in (('attachments', [{'filename':'data.csv','content':'a\\n1'}]), ('temporary_data', {'weight_kg':70})):
+            rejected(lambda:tasks._input({'question':'查询',key:value}))
+            rejected(lambda:tasks._input({'answer':'补充',key:value},reply=True))
         protocol=Protocol()
         with patch.object(agent,'llm_config',return_value=('https://unused.invalid/v1','protocol-only','not-a-key')),patch.object(agent,'OpenAI') as factory:
             factory.return_value.__enter__.return_value=NS(chat=NS(completions=NS(create=protocol.create)))

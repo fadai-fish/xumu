@@ -8,7 +8,6 @@ from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import Body, Depends, FastAPI, File, Form, Query, UploadFile
-from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import ValidationError
 
@@ -341,32 +340,6 @@ def create_app(path=None):
     @app.get("/api/decision/tasks/{task_id}", tags=["智能决策"])
     def decision_detail(task_id: str):
         return tasks.task_detail(task_id, selected_path)
-
-    async def with_attachments(payload, files, model):
-        data = model.model_validate_json(payload).model_dump(exclude_unset=True)
-        attachments = data.setdefault("attachments", [])
-        for file in files:
-            content = await file.read(200001)
-            if len(content) > 200000:
-                raise ValueError("临时附件须不超过200KB")
-            try:
-                text = content.decode("utf-8-sig")
-            except UnicodeDecodeError:
-                raise ValueError("临时附件须使用UTF-8编码") from None
-            attachments.append({"filename": file.filename or "attachment.txt", "content": text})
-        return model.model_validate(data).model_dump(exclude_unset=True)
-
-    @app.post("/api/decision/tasks/upload", tags=["智能决策"], status_code=201)
-    async def decision_upload(payload: str = Form(..., description='DecisionCreate的JSON，如 {"question":"分析附件中的营养数据"}'),
-                              files: list[UploadFile] = File(...)):
-        data = await with_attachments(payload, files, DecisionCreate)
-        return await run_in_threadpool(tasks.create_task, data, path=selected_path)
-
-    @app.post("/api/decision/tasks/{task_id}/reply/upload", tags=["智能决策"])
-    async def decision_reply_upload(task_id: str, payload: str = Form(..., description='DecisionReply的JSON，如 {"answer":"补充数据见附件"}'),
-                                    files: list[UploadFile] = File(...)):
-        data = await with_attachments(payload, files, DecisionReply)
-        return await run_in_threadpool(tasks.reply_task, task_id, data, path=selected_path)
 
     return app
 

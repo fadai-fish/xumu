@@ -521,19 +521,6 @@ p {
   padding-top: 15px;
   border-top: 1px solid #edf1ed;
 }
-.file-button {
-  border: 1px solid #dce5df;
-  border-radius: 7px;
-  padding: 7px 12px;
-  color: #5f7868;
-  font-size: 13px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.attachment {
-  font-size: 12px;
-  margin: 12px 0 0;
-}
 .decision-note {
   font-size: 12px;
   text-align: center;
@@ -791,14 +778,6 @@ button:disabled {
 .conversation-message p {
   white-space: pre-wrap;
   margin-top: 9px;
-}
-.conversation-attachment {
-  font-size: 12px;
-  margin-top: 12px;
-}
-.conversation-attachment pre {
-  max-height: 240px;
-  overflow: auto;
 }
 .reply-panel {
   margin: 18px 0;
@@ -1183,7 +1162,6 @@ button:disabled {
 .chat-input-tools { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 14px; }
 .chat-input-tools .voice-input { flex: 0 1 auto; }
 .chat-input-tools .voice-input .el-button { border-color: transparent; background: #f2f7f3; }
-.chat-input-tools .file-button, .reply-actions .file-button { padding: 7px 0; font-size: 12px; border: 0; background: none; }
 .object-picker { position: relative; padding: 7px 0; color: #5b7663; font-size: 12px; }
 .object-picker summary { cursor: pointer; }
 .object-picker .el-select { position: absolute; bottom: 32px; left: -100px; z-index: 20; width: 290px; padding: 8px; background: #fff; border: 1px solid #dce6de; border-radius: 9px; box-shadow: 0 4px 16px #284b3915; }

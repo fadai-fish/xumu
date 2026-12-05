@@ -13,7 +13,7 @@ domain: nutrition
 核查猪群历史阶段、期末体重、日期覆盖和饲喂记录；逐日计算采食量乘营养浓度后汇总，区分浓度达标与每日摄入。按体重、阶段、单位和必要条件调用参考标准。低于群体平均采食只能作为筛查信号，不能直接认定营养不足。
 
 ## 建议工具
-`analyze_nutrition`、`query_reference_standards`、`search_knowledge`，必要时`analyze_temporary_nutrition`。
+`analyze_nutrition`、`query_reference_standards`、`search_knowledge`。
 
 ## 限制
 缺失值不按零；总赖氨酸不能与SID赖氨酸比较；参考目标是指南目标，不是法规限值。不制定完整饲喂调整方案。

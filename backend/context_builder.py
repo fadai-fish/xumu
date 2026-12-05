@@ -59,7 +59,7 @@ def usable_calls(task):
     if type(offset) is not int or not 0<=offset<=len(logs):return []
     # Never reuse superseded pre-reply results or pretend a failed/incomplete analysis is confirmed.
     if task['status']!='completed' or context.get('limited_conclusion'):return []
-    return [c for c in logs[offset:] if c.get('status')=='success' and c.get('name') in presentation_data.SUPPORTED and c.get('result_ref')]
+    return [c for c in logs[offset:] if c.get('status')=='success' and c.get('name') in presentation_data.SUPPORTED and c.get('name') != 'analyze_temporary_nutrition' and c.get('result_ref')]
 
 
 def describe(task, call):

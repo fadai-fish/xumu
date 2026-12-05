@@ -36,10 +36,12 @@ def rejected(call, text=None):
 
 
 def main():
-    formal = {"nutrition_assessment", "diet_assessment", "feeding_adjustment", "environment_assessment", "heat_impact_analysis", "reproduction_assessment", "sow_selection", "production_comparison", "market_planning", "same_house_comparison", "production_anomaly"}
+    formal = {"nutrition_assessment", "feeding_adjustment", "environment_assessment", "heat_impact_analysis", "reproduction_assessment", "sow_selection", "production_comparison", "market_planning", "same_house_comparison", "production_anomaly"}
     snapshot = skills.discover_skills()
     assert not snapshot["errors"] and formal <= names(snapshot)
-    assert not names(snapshot) & {"nutrition", "environment", "breeding", "production"}
+    assert not names(snapshot) & {"nutrition", "environment", "breeding", "production", "diet_assessment"}
+    assert "analyze_temporary_nutrition" not in agent.TOOL_REGISTRY
+    assert agent.saved_tool_permissions({"server_allowed_tools": ["find_objects", "analyze_temporary_nutrition"]}) == {"find_objects"}
     with tempfile.TemporaryDirectory(prefix="xumu-skill-check-") as folder:
         folder = Path(folder); root = folder / "skills"
         root.mkdir()
