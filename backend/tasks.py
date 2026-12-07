@@ -187,9 +187,18 @@ def reply_task(task_id, payload, path=None, **options):
         if context.get("skill_snapshot", {}).get("format") != 1:
             raise ValueError(LEGACY_NOTICE)
         # Retired analysis tasks stay readable, but cannot resume removed functionality.
+        # Historic rows may carry empty/non-list skill snapshots or null analysis_inputs;
+        # never let a malformed legacy row break an otherwise normal reply.
+        try:
+            loaded_skills = json.loads(row["loaded_skills_json"] or "[]")
+        except (TypeError, ValueError):
+            loaded_skills = []
+        if not isinstance(loaded_skills, (list, tuple, set)):
+            loaded_skills = []
+        analysis_inputs = context.get("analysis_inputs") or {}
         if (context.get("attachments") or context.get("temporary_data")
-                or "diet_assessment" in json.loads(row["loaded_skills_json"])
-                or "analyze_temporary_nutrition" in context.get("analysis_inputs", {})):
+                or "diet_assessment" in loaded_skills
+                or (isinstance(analysis_inputs, dict) and "analyze_temporary_nutrition" in analysis_inputs)):
             raise ValueError("此任务使用已移除的临时数据分析功能，仅支持查看历史；请新建会话继续业务分析。")
         context["execution_owner"] = sessions.execution_owner()
         conn.execute("UPDATE decision_tasks SET status='running',updated_at=?,context_json=? WHERE id=?", (_now(), _json(context), task_id))
